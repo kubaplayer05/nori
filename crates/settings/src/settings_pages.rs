@@ -588,7 +588,7 @@ impl Page<'_> {
         }
         buffering.push(self.setting("cacheMb"));
         // The songs it queues are the offline index's: off while that is empty, where the clients say to fill it.
-        let mut downloads = vec![self.setting("download"), self.setting("bridgeOffline"), row(RowItem::Action { action: SettingsAction::DownloadFolder }), row(RowItem::Action { action: SettingsAction::DownloadLibrary }).enabled(f.indexed_songs > 0)];
+        let mut downloads = vec![self.setting("download"), self.setting("keepMixes").enabled(self.p.taste_model), self.setting("bridgeOffline"), row(RowItem::Action { action: SettingsAction::DownloadFolder }), row(RowItem::Action { action: SettingsAction::DownloadLibrary }).enabled(f.indexed_songs > 0)];
         if self.client == SettingsClient::Iphone {
             downloads.retain(|r| r.item != RowItem::Action { action: SettingsAction::DownloadFolder });
         }
@@ -711,6 +711,7 @@ mod tests {
                 (SettingsPage::Devices, "castDevices"),
                 (SettingsPage::Devices, "playOnBluetooth"),
                 (SettingsPage::Data, "bridgeOffline"),
+                (SettingsPage::Data, "keepMixes"),
                 (SettingsPage::Sound, "profilePerOutput"),
             ] {
                 if client == SettingsClient::Terminal && key == "profilePerOutput" {
@@ -953,7 +954,7 @@ mod tests {
         for kept in ["autoMix", "crossfadeSec", "replayGain", "loudnessLevel", "compressor", "lyricsSweep", "remoteControl", "season", "wifi"] {
             assert!(has.iter().any(|n| n == kept), "{kept} is on the web's pages");
         }
-        for left in ["theme", "offlineMode", "bridgeOffline", "playOnBluetooth", "hiRes", "maxRate", "soundBypass", "autoEqAuto", "headphoneSound", "cacheMb", "download", "songsAheadWifi", "accent", "lyricsSize"] {
+        for left in ["theme", "offlineMode", "bridgeOffline", "keepMixes", "playOnBluetooth", "hiRes", "maxRate", "soundBypass", "autoEqAuto", "headphoneSound", "cacheMb", "download", "songsAheadWifi", "accent", "lyricsSize"] {
             assert!(!has.iter().any(|n| n == left), "{left} is not offered in a browser");
         }
         let links: Vec<_> = rows.iter().filter_map(|r| match r.item {

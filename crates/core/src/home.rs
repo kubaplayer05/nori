@@ -398,14 +398,16 @@ impl Client {
             return Ok(Vec::new());
         }
         self.mix_favourites_stored()?;
-        self.core.mix_warm(local_epoch_day());
+        if !self.mixes_stand() {
+            self.core.mix_warm(local_epoch_day());
+        }
         Ok(self.core.mix_cards(self.core.session.settings.in_effect(|p| p.taste_model)))
     }
 
     /// Whether "For you" has mixes to draw first ([`Client::home_mixes_kept`]), which takes half a second in a
     /// library of 100,000 songs. The row is sure to have tiles then, so a page can hold its place.
     pub fn home_mixes_due(&self) -> bool {
-        !self.offline_mode() && self.mixes_anywhere() && self.core.session.settings.in_effect(|p| p.taste_model) && self.core.mix_due(local_epoch_day())
+        !self.offline_mode() && self.mixes_anywhere() && self.core.session.settings.in_effect(|p| p.taste_model) && self.core.mix_due(local_epoch_day()) && !self.mixes_stand()
     }
 
     /// Home in offline mode: `rows` from the songs on this device, whatever the profile's sources are. No

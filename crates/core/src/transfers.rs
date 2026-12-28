@@ -209,12 +209,11 @@ impl Core {
     /// Queues `songs` for download, each in the rows of its source; see [`DownloadQueued`]. A song whose
     /// source's rules keep no downloads is left out.
     pub fn download_queue(&self, songs: Vec<crate::Song>) -> crate::Result<DownloadQueued> {
-        let songs: Vec<crate::Song> = songs.into_iter().filter(|s| self.rules_of(&s.source).is_some_and(|r| r.downloads)).collect();
-        self.downloads.with(|t| {
-            t.follow_quality(self.download_kbps());
-            t.know(&songs);
-        });
-        self.queue_downloads(songs)
+        // Retrying a failed song only asks for it again; any other one asked for by hand is no longer the mixes'.
+        let ids: Vec<ItemKey> = songs.iter().map(Keyed::key).collect();
+        let ids = self.downloads.with(|t| ids.into_iter().filter(|id| t.phase(id) != Some(nori_model::DownloadPhase::Failed)).collect::<Vec<_>>());
+        kept::asked_for(&mut self.db.lock(), &ids)?;
+        self.queue_kept(songs)
     }
 
     /// Downloads playlist `id`'s `songs` and keeps it downloaded: songs added to it later are downloaded
@@ -245,6 +244,7 @@ impl Core {
         }
         self.downloads.with(|t| t.follow_quality(self.download_kbps()));
         let rows = self.indexed_songs()?;
+        kept::asked_for(&mut self.db.lock(), &rows.iter().map(Keyed::key).collect::<Vec<_>>())?;
         self.queue_downloads(rows)
     }
 
@@ -433,10 +433,20 @@ impl Core {
         Ok(KeptChange { queued, gone: gone.into_iter().map(|id| ItemKey { source: source.clone(), id }).collect() })
     }
 
+    /// [`Core::download_queue`] of songs a kept playlist or the kept mixes ask for, not the listener.
+    pub(crate) fn queue_kept(&self, songs: Vec<crate::Song>) -> crate::Result<DownloadQueued> {
+        let songs: Vec<crate::Song> = songs.into_iter().filter(|s| self.rules_of(&s.source).is_some_and(|r| r.downloads)).collect();
+        self.downloads.with(|t| {
+            t.follow_quality(self.download_kbps());
+            t.know(&songs);
+        });
+        self.queue_downloads(songs)
+    }
+
     /// Only fresh downloads belong to the kept playlists. A song already saved on its own stays independent.
     fn queue_playlist(&self, keeper: &Core, source: &Option<String>, id: String, songs: Vec<crate::Song>) -> crate::Result<(DownloadQueued, Update)> {
         let held = songs.iter().filter(|s| s.source == *source).map(|s| s.id.clone()).collect();
-        let queued = self.download_queue(songs)?;
+        let queued = self.queue_kept(songs)?;
         let brought = queued.fresh.iter().filter(|k| k.source == *source).map(|k| k.id.clone()).collect();
         let name = keeper.known_playlist_name(&id);
         Ok((queued, Update::Keep { id, name, songs: held, brought }))
@@ -485,10 +495,10 @@ impl Core {
                 " WHERE ks2.server=kp.server AND ks2.playlist=kp.id AND d.done=1 AND d.cover_art IS NOT NULL ORDER BY ks2.at, d.ts DESC LIMIT 1) ",
                 "FROM kept_playlists kp JOIN kept_songs ks ON ks.server=kp.server AND ks.playlist=kp.id ",
                 "JOIN downloads i ON i.server=ks.server AND i.id=ks.song ",
-                "WHERE kp.server ", crate::db::in_profile!(), " AND i.done=1 ",
+                "WHERE kp.server ", crate::db::in_profile!(), " AND kp.id<>?1 AND i.done=1 ",
                 "GROUP BY kp.server, kp.id"
             ))?;
-            let rows = st.query_map([], |r| {
+            let rows = st.query_map([kept::MIXES], |r| {
                 Ok((
                     r.get::<_, Option<String>>(0)?,
                     r.get::<_, String>(1)?,

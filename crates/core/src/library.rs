@@ -385,6 +385,9 @@ impl Client {
     /// Updates Top songs or draws mix `id` if missing for this period (`again`: redraw), falling back to
     /// random server songs without history. True when the mix changed.
     pub async fn mix_ensure(&self, id: String, again: bool) -> bool {
+        if !again && self.mixes_stand() {
+            return false;
+        }
         let day = local_epoch_day();
         match self.core.mix_draw(id.clone(), day, again, None) {
             MixDraw::Drawn => true,
@@ -395,6 +398,9 @@ impl Client {
 
     /// Draws missing or outdated mixes; true when any changed.
     pub async fn mix_warm_all(&self) -> bool {
+        if self.mixes_stand() {
+            return false;
+        }
         let day = local_epoch_day();
         let warm = self.core.mix_warm(day);
         let mut changed = warm.changed;
