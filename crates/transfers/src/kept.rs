@@ -37,8 +37,7 @@ pub enum KeptCheck {
     Shown,
 }
 
-/// What the mixes kept downloaded are kept as: one entry beside the playlists, holding the songs of all of
-/// them. No playlist of a source has this id.
+/// The entry holding the songs of all the kept mixes. No playlist of a source has this id.
 pub const MIXES: &str = "nori-mixes";
 
 /// How long after a look at the kept playlists coming back in sight looks again.
@@ -144,7 +143,7 @@ pub fn kept(c: &mut Connection) -> rusqlite::Result<Vec<String>> {
     Ok(ids)
 }
 
-/// The songs the kept mixes hold; None while no mix is kept.
+/// None while no mix is kept.
 pub fn mixes(c: &Connection) -> rusqlite::Result<Option<HashSet<String>>> {
     let any = c.prepare_cached("SELECT 1 FROM kept_playlists WHERE server=sid() AND id=?1")?.exists([MIXES])?;
     if !any {
@@ -155,18 +154,15 @@ pub fn mixes(c: &Connection) -> rusqlite::Result<Option<HashSet<String>>> {
     Ok(Some(nori_db::decoded(rows, "kept mixes")?.into_iter().collect()))
 }
 
-/// A song's download as the mixes' size counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Saved {
-    /// Not in the downloads.
     No,
-    /// Downloaded by itself or for a kept playlist: it stays whatever the mixes do.
+    /// By itself or for a kept playlist: it stays whatever the mixes do.
     Apart,
-    /// Here for the mixes alone, with the bytes its finished file takes (0 while it is on its way).
+    /// For the mixes alone, with its finished file's bytes (0 while it is on its way).
     ForMixes(u64),
 }
 
-/// Why `song` is in the downloads.
 pub fn saved(c: &Connection, song: &str) -> rusqlite::Result<Saved> {
     use rusqlite::OptionalExtension;
     let row = c

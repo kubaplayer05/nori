@@ -72,7 +72,6 @@ internal object MixStore {
     val version = MutableStateFlow(0)
     private val lock = Mutex()
 
-    /** [version], and the draws that keeping the mixes downloaded made. */
     fun draws(nori: Nori): Flow<Int> = combine(version, nori.library.mixDraws) { shown, kept -> shown + kept }
 
     /** The last row shown and for which server and taste setting, so a Home page opened again has its covers from the first frame. */

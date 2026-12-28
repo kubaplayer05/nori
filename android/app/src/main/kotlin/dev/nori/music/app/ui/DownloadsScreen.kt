@@ -236,7 +236,7 @@ private fun DrawScope.arc(color: Color, stroke: Dp, start: Float, sweep: Float) 
 /**
  * Over the lists while anything is unfinished: what runs over a bar of how far it is ("34 of 412" while
  * songs arrive, "Finding lyrics for 3 songs…" while saved ones are worked on) with its speed and time left,
- * else how many wait, with "Waiting for Wi-Fi" while only that holds them ([held]); then Stop all while any are to arrive and, with songs that failed, Retry all. Its own scope, so
+ * else how many wait; then Stop all while any are to arrive and, with songs that failed, Retry all. Its own scope, so
  * the 1 s beat recomposes only this.
  */
 @Composable

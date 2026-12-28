@@ -566,13 +566,8 @@ class Library(
     }
 
     private val _mixDraws = MutableStateFlow(0)
-    /** Bumped when keeping the mixes downloaded drew new ones, so Home and the mix pages read them again. */
     val mixDraws: StateFlow<Int> = _mixDraws.asStateFlow()
 
-    /**
-     * Brings the mixes kept downloaded up to date on a network that costs nothing; with the setting off, lets
-     * go of what it brought (the core's `kept_mixes_sync`).
-     */
     suspend fun syncKeptMixes() = withContext(Dispatchers.IO) {
         val owner = client
         val kept = lifted { owner.keptMixesSync() }

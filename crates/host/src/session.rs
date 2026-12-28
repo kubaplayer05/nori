@@ -1784,8 +1784,6 @@ impl Handle {
         });
     }
 
-    /// Brings the mixes kept downloaded up to date, or lets go of them once the setting is off
-    /// (`Client::kept_mixes_sync`). On mobile data it waits for [`Handle::network_back`].
     fn sync_kept_mixes(&self) {
         if self.offline || !self.rules().downloads {
             return;
@@ -1799,8 +1797,7 @@ impl Handle {
         });
     }
 
-    /// Draws mix `id` again, and downloads its new songs where the mixes are kept. Waits for the server's
-    /// songs; not on a UI thread.
+    /// Waits for the server's songs; not on a UI thread.
     pub fn redraw_mix(&self, id: String) {
         if nori_core::transport::block_on(self.client.mix_ensure(id, true)) && self.keeps_mixes() {
             self.sync_kept_mixes();
@@ -3698,7 +3695,6 @@ mod tests {
         urls: parking_lot::Mutex<Vec<String>>,
         slow_song: Option<nori_engine::testing::Virtual>,
         metered: std::sync::atomic::AtomicBool,
-        /// Asked for random songs, it has one.
         random_song: bool,
     }
 

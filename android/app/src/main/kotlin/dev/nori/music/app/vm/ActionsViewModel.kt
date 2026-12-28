@@ -133,7 +133,6 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
     fun sealed(kind: StarKind, key: ItemKey, record: Boolean): Flow<Boolean> =
         nori.library.starsVersion.mapLatest { nori.library.seals(kind, listOf(dev.nori.music.ffi.library.SealAsk(key, record))).first() }.flowOn(Dispatchers.IO)
     val downloads: StateFlow<DownloadState> = nori.downloads.state
-    /** Whether the kept mixes' downloads wait for Wi-Fi, with none of another kind running. */
     val heldForWifi: StateFlow<Boolean> = combine(nori.downloads.heldForWifi, nori.downloads.marks) { held, marks ->
         held && marks.values.none { it.phase == dev.nori.music.downloads.DownloadPhase.DOWNLOADING }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -155,8 +154,7 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
         viewModelScope.launch { logged("imports sync") { nori.library.syncImportsDue() } }
     }
 
-    // The kept mixes are looked at as a profile opens, as one is drawn anew and as the setting changes:
-    // switched off, they are let go.
+    // Synced with the setting off too: that lets go of what it brought.
     init {
         viewModelScope.launch {
             combine(nori.opens.map { it.second }, nori.settings.effective.map { it.keepMixes && it.tasteModel }) { core, on -> core to on }

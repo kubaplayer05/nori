@@ -143,7 +143,6 @@ class Downloads(
     private val settings: Settings,
     /** The process's watch on the default network ([dev.nori.music.net.Http.watch]). */
     private val watch: () -> dev.nori.music.net.NetworkWatch<Network, android.net.NetworkCapabilities>,
-    /** Whether requests go over mobile data now ([dev.nori.music.net.Http.onMobileData]). */
     private val onMobileData: () -> Boolean,
 ) {
     private val core get() = coreOf()
@@ -204,7 +203,7 @@ class Downloads(
             }
         }
 
-        // Told of every change in signal too: only one of cost moves the kept mixes' songs.
+        // capabilities() is told of every change in signal too.
         private var free: Boolean? = null
         override fun capabilities(network: Network, caps: android.net.NetworkCapabilities) {
             val now = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -214,17 +213,13 @@ class Downloads(
         }
     }
 
-    /**
-     * The unfinished downloads only the kept mixes asked for (the core's `kept_mixes_pending`), by the names
-     * media3 has them under: nobody agreed to mobile data for them, so they wait for Wi-Fi ([claim]).
-     */
+    /** The kept mixes' unfinished downloads, by media3's names: they wait for Wi-Fi ([claim]). */
     @Volatile private var mixes: Set<String> = emptySet()
 
     private val _heldForWifi = MutableStateFlow(false)
-    /** Whether kept mixes' downloads wait for Wi-Fi now, for the screens to say so. */
     val heldForWifi: StateFlow<Boolean> = _heldForWifi
 
-    /** Reads [mixes] again; nothing is read while the mixes are not kept. Off the main thread. */
+    /** Off the main thread. */
     private fun readMixes() {
         val before = mixes
         mixes = if (!settings.effective.value.keepMixes) emptySet()
@@ -233,13 +228,11 @@ class Downloads(
         if (before.any { it !in mixes }) main.post { if (lazyManager.isInitialized()) claim(manager) }
     }
 
-    /** The network's cost may have changed: the kept mixes' downloads stop on mobile data and go on off it. */
     private fun holdMixes() {
         if (mixes.isEmpty()) return
         main.post { if (lazyManager.isInitialized()) claim(manager) }
     }
 
-    /** A network that costs nothing came: what waited for one goes on, under the download service. */
     fun freeNetwork() {
         if (mixes.isEmpty()) return
         holdMixes()

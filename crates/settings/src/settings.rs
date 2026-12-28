@@ -928,8 +928,7 @@ pub struct StoredPrefs {
     pub similar_listenbrainz: bool,
     #[setting("bridgeOffline", FLAG, default = false, show = K::Switch)]
     pub bridge_offline: bool,
-    /// The mixes on Home stay downloaded as they change, on unmetered networks and within a fixed size
-    /// (nori-core mixes/kept.rs).
+    /// The mixes on Home stay downloaded as they change (nori-core mixes/kept.rs).
     #[setting("keepMixes", FLAG, default = false, show = K::Switch)]
     pub keep_mixes: bool,
     /// Home shows only what this device downloaded and asks the server nothing (nori-core home.rs). A

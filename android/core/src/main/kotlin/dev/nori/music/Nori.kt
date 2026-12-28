@@ -142,7 +142,6 @@ class Nori private constructor(private val context: Context) {
         }
     }
 
-    /** The mixes kept downloaded wait for a network that costs nothing: on it now. */
     private fun keepMixes() {
         if (!settings.effective.value.keepMixes) return
         downloads.freeNetwork()
