@@ -704,6 +704,7 @@
     </plurals>
     <string name="download_position">%1$d de %2$d</string>
     <string name="downloads_to_go">Faltan %1$d</string>
+    <string name="downloads_wait_wifi">Esperando Wi-Fi</string>
     <plurals name="downloads_more">
         <item quantity="one">%d más</item>
         <item quantity="other">%d más</item>

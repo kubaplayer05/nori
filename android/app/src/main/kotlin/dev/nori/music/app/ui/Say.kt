@@ -1824,6 +1824,7 @@ class Say(private val r: Resources) {
     /** "34 of 412": the song in flight of the batch's. */
     fun downloadPosition(position: Int, total: Int): String = r.getString(R.string.download_position, position, total)
     fun downloadsToGo(n: Int): String = r.getString(R.string.downloads_to_go, n)
+    val waitingForWifi: String get() = r.getString(R.string.downloads_wait_wifi)
     fun downloadsFailedCount(n: Int): String = r.getString(dev.nori.music.core.R.string.downloads_failed, n)
     /** Under a list cut short: "380 more". */
     fun downloadsMore(n: Int): String = r.getQuantityString(R.plurals.downloads_more, n, n)

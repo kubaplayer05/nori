@@ -2678,8 +2678,8 @@ fn head_actions(kind: PageKind, songs: usize, missing: usize, pending: usize, do
 pub unsafe extern "C" fn nori_ios_mix_refresh(id: *const c_char) {
     nori_core::door::door(|| {
         let id = c_text(id);
-        let Some((client, _)) = server() else { return };
-        nori_core::transport::block_on(client.mix_ensure(id, true));
+        let Some(h) = with_session(|s| nori_host::session::Handle::clone(s)) else { return };
+        h.redraw_mix(id);
     })
 }
 

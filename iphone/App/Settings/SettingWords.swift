@@ -15,6 +15,7 @@ enum SettingWords {
         case "similarListenBrainz": return L("Similar music from ListenBrainz")
         case "offlineMode": return L("Offline mode")
         case "bridgeOffline": return L("Play downloads when offline")
+        case "keepMixes": return L("Keep mixes downloaded")
         case "autoEqAuto": return L("AutoEQ for headphones")
         case "autoEqDownload": return L("AutoEQ list updates")
         case "profilePerOutput": return L("Remember sound per device")
@@ -81,6 +82,7 @@ enum SettingWords {
         case "autoFillRemote": return L("Let autoplay pick songs not in your library yet")
         case "autoFillLive": return L("Let autoplay pick live recordings")
         case "similarListenBrainz": return L("Asks ListenBrainz for instant mixes and autoplay. Sends the artist and song name")
+        case "keepMixes": return L("Smart downloads, automatic downloads, offline mixes")
         case "bridgeOffline": return L("If the server drops, keep playing from downloads")
         case "autoEqAuto": return L("Applies a known correction curve when headphones connect")
         case "autoEqDownload": return L("The headphone list, downloaded on Wi-Fi and refreshed monthly")
@@ -277,6 +279,7 @@ enum SettingWords {
     static func detail(_ name: String) -> String {
         switch name {
         case "autoMix": return L("Uses more battery while songs are measured")
+        case "keepMixes": return L("Up to 2 GB, on Wi-Fi")
         case "similarListenBrainz": return L("Shares artist and song names")
         case "liveActivity": return L("The song on the Lock Screen and in the Dynamic Island")
         case "castOriginal": return L("No equalizer or AutoMix. The device must reach your server")

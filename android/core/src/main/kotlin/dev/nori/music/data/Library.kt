@@ -565,6 +565,16 @@ class Library(
         keptChanged(owner, lifted { owner.keptPlaylistsSync(check) })
     }
 
+    private val _mixDraws = MutableStateFlow(0)
+    val mixDraws: StateFlow<Int> = _mixDraws.asStateFlow()
+
+    suspend fun syncKeptMixes() = withContext(Dispatchers.IO) {
+        val owner = client
+        val kept = lifted { owner.keptMixesSync() }
+        if (kept.drawn) _mixDraws.update { it + 1 }
+        keptChanged(owner, kept.change)
+    }
+
     suspend fun indexSize(): IngestStats = withContext(Dispatchers.IO) { core.indexSize() }
 
     /** The signed prefixes the profile's cover addresses start with, by source (null: its own); a null prefix where the core makes each one. */

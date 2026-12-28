@@ -72,6 +72,8 @@ internal object MixStore {
     val version = MutableStateFlow(0)
     private val lock = Mutex()
 
+    fun draws(nori: Nori): Flow<Int> = combine(version, nori.library.mixDraws) { shown, kept -> shown + kept }
+
     /** The last row shown and for which server and taste setting, so a Home page opened again has its covers from the first frame. */
     @Volatile var lastCards: Triple<String, Boolean, List<MixCard>>? = null
 
@@ -122,7 +124,7 @@ class MixesViewModel(app: Application) : NoriViewModel(app) {
         // The mixes are the taste model's: switched off, it draws nothing and offers only favourites.
         combine(nori.opens.map { it.second }.distinctUntilChanged(), nori.settings.effective.map { it.tasteModel }.distinctUntilChanged()) { _, taste -> taste }
             .onEach { if (it) warm() },
-        MixStore.version,
+        MixStore.draws(nori),
     ) { _, taste, _ ->
         val server = nori.settings.value.activeServerId
         // The row as it was when the core can't draw it now.
@@ -146,7 +148,7 @@ class MixViewModel(app: Application) : NoriViewModel(app) {
     fun refresh() { id.value?.let { viewModelScope.launch { logged("mix $it again") { MixStore.ensure(nori, it, again = true) } } } }
 
     val ui: StateFlow<Load<MixPage>> = id.filterNotNull().flatMapLatest { id ->
-        val changes: Flow<Any> = if (id == FAVOURITES_MIX) nori.favouritesHanded() else MixStore.version
+        val changes: Flow<Any> = if (id == FAVOURITES_MIX) nori.favouritesHanded() else MixStore.draws(nori)
         changes.map { withContext(Dispatchers.IO) { nori.core.mixPage(id) } }
             .transform { found ->
                 when (found) {

@@ -143,6 +143,7 @@ class Downloads(
     private val settings: Settings,
     /** The process's watch on the default network ([dev.nori.music.net.Http.watch]). */
     private val watch: () -> dev.nori.music.net.NetworkWatch<Network, android.net.NetworkCapabilities>,
+    private val onMobileData: () -> Boolean,
 ) {
     private val core get() = coreOf()
     /** Follows the core's processing marks ([watchMarks]). */
@@ -201,6 +202,42 @@ class Downloads(
                 manager.requirements = Requirements(Requirements.NETWORK)
             }
         }
+
+        // capabilities() is told of every change in signal too.
+        private var free: Boolean? = null
+        override fun capabilities(network: Network, caps: android.net.NetworkCapabilities) {
+            val now = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            if (now == free) return
+            free = now
+            holdMixes()
+        }
+    }
+
+    /** The kept mixes' unfinished downloads, by media3's names: they wait for Wi-Fi ([claim]). */
+    @Volatile private var mixes: Set<String> = emptySet()
+
+    private val _heldForWifi = MutableStateFlow(false)
+    val heldForWifi: StateFlow<Boolean> = _heldForWifi
+
+    /** Those of [leaving], about to be removed, are held until they are gone. Off the main thread. */
+    private fun readMixes(leaving: List<ItemKey> = emptyList()) {
+        val before = mixes
+        val pending = if (!settings.effective.value.keepMixes) emptySet()
+            else dev.nori.music.logged("the kept mixes' downloads") { core.keptMixesPending().mapNotNullTo(HashSet(), ::name) } ?: before
+        mixes = if (before.isEmpty() || leaving.isEmpty()) pending else pending + leaving.mapNotNull(::name).filter { it in before }
+        // One asked for by hand since goes on over any network.
+        if (before.any { it !in mixes }) main.post { if (lazyManager.isInitialized()) claim(manager) }
+    }
+
+    private fun holdMixes() {
+        if (mixes.isEmpty()) return
+        main.post { if (lazyManager.isInitialized()) claim(manager) }
+    }
+
+    fun freeNetwork() {
+        if (mixes.isEmpty()) return
+        holdMixes()
+        main.post { dev.nori.music.logged("go on with the kept mixes") { DownloadService.start(context, DownloadWorker::class.java) } }
     }
 
     /** Whether [network] follows the network now; null until the manager first says what it holds. Main thread. */
@@ -258,9 +295,10 @@ class Downloads(
 
     /** Adds [made] to media3's queue, but for songs taken out meanwhile. Main thread. */
     private fun hand(made: List<Pair<ItemKey, DownloadRequest>>) {
+        val waits = mixes.takeIf { it.isNotEmpty() && onMobileData() }.orEmpty()
         for ((id, request) in made) {
             if (DownloadsJni.held(DownloadsJni.h, id.source, id.id) != DownloadsJni.PENDING) continue
-            add(request)
+            add(request, request.id in waits)
             unmark(listOf(id))
         }
     }
@@ -286,12 +324,13 @@ class Downloads(
         }
     }
 
-    /** Adds [request] to media3's queue, the network required before it can start. Main thread. */
-    private fun add(request: DownloadRequest) {
+    /** Adds [request] to media3's queue, the network required before it can start; [held] for Wi-Fi. Main thread. */
+    private fun add(request: DownloadRequest, held: Boolean) {
         needs.added(request.id)
         try {
             followWhileBusy(manager)
-            manager.addDownload(request)
+            if (held) _heldForWifi.value = true
+            manager.addDownload(request, if (held) STOP_MOBILE_DATA else Download.STOP_REASON_NONE)
         } catch (e: Exception) {
             needs.said(request.id)
             throw e
@@ -348,6 +387,7 @@ class Downloads(
                 override fun onDownloadRemoved(m: DownloadManager, d: Download) {
                     needs.said(d.request.id)
                     followWhileBusy(m)
+                    if (_heldForWifi.value) _heldForWifi.value = m.currentDownloads.any { it.request.id in mixes }
                     feed()
                     val h = DownloadsJni.h
                     val id = d.request.keyIn(h) ?: return
@@ -379,12 +419,16 @@ class Downloads(
 
     /**
      * The downloads the profile open holds run, and any other profile's wait for it, as all do while none is
-     * open ([stopReasons]). Main thread, where media3 reports; media3 applies them after a stop sent before.
+     * open ([stopReasons]); the kept mixes' wait for Wi-Fi while on mobile data. Main thread, where media3
+     * reports; media3 applies them after a stop sent before.
      */
     private fun claim(m: DownloadManager) {
         val h = DownloadsJni.h
         val holds = if (h == 0L) null else { name: String -> DownloadsJni.named(h, name) != null }
-        for ((name, reason) in stopReasons(m.currentDownloads.map { it.request.id }, holds)) m.setStopReason(name, reason)
+        val waits = mixes.takeIf { it.isNotEmpty() && onMobileData() }.orEmpty()
+        val names = m.currentDownloads.map { it.request.id }
+        _heldForWifi.value = names.any { it in waits }
+        for ((name, reason) in stopReasons(names, holds, waits)) m.setStopReason(name, reason)
     }
 
     /** How many songs download at once (the core's `transfers::DOWNLOADS_AT_ONCE`). */
@@ -433,6 +477,8 @@ class Downloads(
      * is published and what an earlier process left of them picked up, on the pool.
      */
     fun opened() = io.execute {
+        // Before [publish], from which on [resume] may hand media3 the pending songs.
+        readMixes()
         publish()
         resumed = false
         reconcile()
@@ -842,6 +888,9 @@ class Downloads(
         if (playlist == null) queued(owner.downloadQueue(songs)) else applyKept(owner, owner.downloadPlaylist(playlist, songs))
     }
 
+    /** Asks for failed [songs] again (`download_retry`). */
+    suspend fun retry(songs: List<Song>): DownloadSubmission = submit { queued(core.downloadRetry(songs)) }
+
     /** Applies automatic changes to kept playlists. */
     fun kept(owner: Core, change: KeptChange) {
         // [submit] catches what queueing throws.
@@ -851,7 +900,8 @@ class Downloads(
     private suspend fun applyKept(owner: Core, change: KeptChange): DownloadSubmission {
         val opening = DownloadsJni.opening
         if (opening?.core !== owner || coreNow() !== owner) return DownloadSubmission(0)
-        val result = queued(change.queued, opening.handle)
+        val nothing = change.queued.fresh.isEmpty() && change.queued.again.isEmpty()
+        val result = if (nothing) DownloadSubmission(0).also { readMixes(change.gone) } else queued(change.queued, opening.handle, change.gone)
         if (change.gone.isNotEmpty()) main.post(opening.removal(coreNow) { h -> remove(change.gone, h) })
         return result
     }
@@ -873,12 +923,16 @@ class Downloads(
             result
         }
 
-    private suspend fun queued(q: DownloadQueued, h: Long = DownloadsJni.h): DownloadSubmission {
+    private suspend fun queued(q: DownloadQueued, h: Long = DownloadsJni.h, leaving: List<ItemKey> = emptyList()): DownloadSubmission {
         if (q.fresh.isNotEmpty()) publish()
+        val held = mixes
+        readMixes(leaving)
         val asked = (q.fresh + q.again).distinct()
         // The songs of a source the profile no longer has get no request.
         val gone = asked.distinctBy { it.source }.filter { requests(listOf(it)).isEmpty() }.mapTo(HashSet()) { it.source }
         val again = q.again.associateWith(::name)
+        // media3 has them already, and goes on with them ([claim]) without the service.
+        val freed = held.isNotEmpty() && again.values.any { it in held && it !in mixes }
         val (taken, next) = withContext(Dispatchers.Main.immediate) {
             if (h != DownloadsJni.h) return@withContext null
             // Asked for again, one that media3 still works on or that waits its turn is left as it is.
@@ -894,7 +948,7 @@ class Downloads(
             making -= next.size
             if (h != DownloadsJni.h) return@withContext DownloadSubmission(0)
             try {
-                if (next.isNotEmpty()) {
+                if (next.isNotEmpty() || freed) {
                     val service = Intent(context, DownloadWorker::class.java)
                     checkNotNull(context.startService(service)) { "download service not found" }
                     hand(made.getOrThrow())
@@ -983,7 +1037,8 @@ class Downloads(
         // facts changed, and a notification whose words and bar did not is handed back as it was rather
         // than built again.
         // Another profile's downloads wait for it ([switching]): neither counted nor stopped here.
-        val listed = downloads.count { it.stopReason != STOP_PROFILE_AWAY }
+        // Nor are the kept mixes' that wait for Wi-Fi.
+        val listed = downloads.count { it.stopReason == Download.STOP_REASON_NONE }
         when (NoticeChange.entries[DownloadsJni.notice(DownloadsJni.h, listed, notMetRequirements, SystemClock.elapsedRealtime())]) {
             NoticeChange.SAME -> lastProgress?.let { return it }
             NoticeChange.CHANGED -> {}
@@ -1260,6 +1315,8 @@ class Downloads(
         internal const val TAG = "noridl"
         /** media3's stop reason for a download whose profile is not in use ([switching]). */
         internal const val STOP_PROFILE_AWAY = 1
+        /** media3's stop reason for a kept mix's download on mobile data ([claim]). */
+        internal const val STOP_MOBILE_DATA = 2
         /** How long a batch's result stays when nothing failed; one that failed stays until tapped. */
         private const val RESULT_TIMEOUT_MS = 8_000L
     }
@@ -1629,8 +1686,15 @@ private fun DownloadRequest.keyIn(h: Long): ItemKey? = DownloadsJni.named(h, id)
 /**
  * The stop reason of each download saved under [names]: none for one the profile open holds ([holds]),
  * [Downloads.STOP_PROFILE_AWAY] for another profile's, and for every one while no profile is open ([holds]
- * null), so none fails for want of its profile. Each is said whatever media3's copy of it says: that copy
+ * null), so none fails for want of its profile. One that [waits] for Wi-Fi gets [Downloads.STOP_MOBILE_DATA].
+ * Each is said whatever media3's copy of it says: that copy
  * may not have caught up with a stop sent just before ([Downloads.switching]).
  */
-internal fun stopReasons(names: List<String>, holds: ((String) -> Boolean)?): List<Pair<String, Int>> =
-    names.map { it to if (holds?.invoke(it) == true) Download.STOP_REASON_NONE else Downloads.STOP_PROFILE_AWAY }
+internal fun stopReasons(names: List<String>, holds: ((String) -> Boolean)?, waits: Set<String> = emptySet()): List<Pair<String, Int>> =
+    names.map {
+        it to when {
+            holds?.invoke(it) != true -> Downloads.STOP_PROFILE_AWAY
+            it in waits -> Downloads.STOP_MOBILE_DATA
+            else -> Download.STOP_REASON_NONE
+        }
+    }

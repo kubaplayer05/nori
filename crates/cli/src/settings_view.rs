@@ -1640,6 +1640,7 @@ fn setting_words(name: &str, s: &SettingsState) -> (String, String) {
         // What leaves the computer, and what casting the file skips, said where they are switched.
         "similarListenBrainz" => return (tr("Similar music from ListenBrainz").into(), tr("Shares artist and song names").into()),
         "castOriginal" => return (tr("Cast the original file").into(), tr("No equalizer or AutoMix. The device must reach your server").into()),
+        "keepMixes" => return (tr("Keep mixes downloaded").into(), tr("Up to 2 GB, on Wi-Fi").into()),
         "crossfadeKeepAlbums" => tr("Keep albums gapless"),
         "skipExplicit" => tr("Skip explicit songs"),
         "autoFill" => tr("When the queue ends"),

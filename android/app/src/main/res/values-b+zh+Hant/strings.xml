@@ -57,6 +57,8 @@
     <string name="settings_similar_listenbrainz_detail">會分享藝人和歌名</string>
     <string name="settings_offline_mode">離線模式</string>
     <string name="settings_bridge_offline">離線時播放已下載</string>
+    <string name="settings_keep_mixes">自動下載混合</string>
+    <string name="settings_keep_mixes_detail">最多 2 GB，僅限 Wi-Fi</string>
     <string name="settings_play_on_bluetooth">連接藍牙時繼續播放</string>
     <string name="settings_section_equalizer">等化器</string>
     <string name="settings_section_volume">音量</string>
@@ -340,6 +342,7 @@
     <string name="settings_hint_auto_fill_remote">讓自動播放選擇尚未在音樂庫中的歌曲</string>
     <string name="settings_hint_auto_fill_live">讓自動播放選擇現場錄音</string>
     <string name="settings_hint_similar_listenbrainz">向 ListenBrainz 取得即時混合和自動播放。會傳送藝人和歌名</string>
+    <string name="settings_hint_keep_mixes">智慧下載、自動下載、離線混合</string>
     <string name="settings_hint_bridge_offline">伺服器斷線時，從下載繼續播放</string>
     <string name="settings_hint_play_on_bluetooth">耳機、喇叭或汽車：從停下的地方繼續播放佇列</string>
     <string name="settings_hint_autoeq_auto">連接耳機時套用已知的校正曲線</string>

@@ -3,6 +3,7 @@
 use crate::{db, Core, ItemKey, Result};
 
 pub mod board;
+pub mod kept;
 
 pub use nori_library::mixes::*;
 

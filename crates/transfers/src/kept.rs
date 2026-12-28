@@ -1,6 +1,7 @@
 //! Playlists kept downloaded: the songs each held when last seen, and which downloads keeping one
 //! brought. A song leaving a kept playlist goes from the downloads only when keeping brought it and no
-//! kept playlist holds it any more; one downloaded by itself stays.
+//! kept playlist holds it any more; one downloaded by itself stays. The mixes kept downloaded are one more
+//! entry among them ([`MIXES`]), so a song moves between a mix and a playlist without being fetched again.
 
 use std::collections::HashSet;
 
@@ -35,6 +36,9 @@ pub enum KeptCheck {
     /// The app came back in sight: looked at unless that was done in the last [`RECHECK_MS`].
     Shown,
 }
+
+/// The entry holding the songs of all the kept mixes. No playlist of a source has this id.
+pub const MIXES: &str = "nori-mixes";
 
 /// How long after a look at the kept playlists coming back in sight looks again.
 pub const RECHECK_MS: i64 = 30 * 60 * 1000;
@@ -123,20 +127,90 @@ pub fn kept(c: &mut Connection) -> rusqlite::Result<Vec<String>> {
     let tx = c.transaction()?;
     let removed: Vec<String> = tx
         .prepare_cached(
-            "SELECT p.id FROM kept_playlists p WHERE p.server=sid()
+            "SELECT p.id FROM kept_playlists p WHERE p.server=sid() AND p.id<>?1
                AND EXISTS (SELECT 1 FROM kept_songs k WHERE k.server=sid() AND k.playlist=p.id)
                AND NOT EXISTS (SELECT 1 FROM kept_songs k JOIN downloads d ON d.server=sid() AND d.id=k.song WHERE k.server=sid() AND k.playlist=p.id)",
         )?
-        .query_map([], |r| r.get(0))
+        .query_map([MIXES], |r| r.get(0))
         .and_then(|rows| nori_db::decoded(rows, "kept playlists"))?;
     for id in removed {
         // Only release this playlist's songs. Another sync may still be checking its departures.
         let left = membership(&tx, Update::Vanished(id))?;
         unheld(&tx, left)?;
     }
-    let ids = nori_db::decoded(tx.prepare_cached("SELECT id FROM kept_playlists WHERE server=sid() ORDER BY id")?.query_map([], |r| r.get(0))?, "kept playlists")?;
+    let ids = nori_db::decoded(tx.prepare_cached("SELECT id FROM kept_playlists WHERE server=sid() AND id<>?1 ORDER BY id")?.query_map([MIXES], |r| r.get(0))?, "kept playlists")?;
     tx.commit()?;
     Ok(ids)
+}
+
+/// None while no mix is kept.
+pub fn mixes(c: &Connection) -> rusqlite::Result<Option<HashSet<String>>> {
+    let any = c.prepare_cached("SELECT 1 FROM kept_playlists WHERE server=sid() AND id=?1")?.exists([MIXES])?;
+    if !any {
+        return Ok(None);
+    }
+    let mut st = c.prepare_cached("SELECT song FROM kept_songs WHERE server=sid() AND playlist=?1")?;
+    let rows = st.query_map([MIXES], |r| r.get::<_, String>(0))?;
+    Ok(Some(nori_db::decoded(rows, "kept mixes")?.into_iter().collect()))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    No,
+    /// By itself or for a kept playlist: it stays whatever the mixes do.
+    Apart,
+    /// For the mixes alone, with its finished file's bytes (0 while it is on its way).
+    ForMixes(u64),
+}
+
+pub fn saved(c: &Connection, song: &str) -> rusqlite::Result<Saved> {
+    use rusqlite::OptionalExtension;
+    let row = c
+        .prepare_cached(
+            "SELECT CASE WHEN done THEN coalesce(size, 0) ELSE 0 END,
+                    EXISTS (SELECT 1 FROM kept_brought WHERE server=sid() AND song=?1)
+                    AND NOT EXISTS (SELECT 1 FROM kept_songs WHERE server=sid() AND song=?1 AND playlist<>?2)
+             FROM downloads WHERE server=sid() AND id=?1",
+        )?
+        .query_row([song, MIXES], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?)))
+        .optional()?;
+    Ok(match row {
+        None => Saved::No,
+        Some((bytes, true)) => Saved::ForMixes(bytes.max(0) as u64),
+        Some((_, false)) => Saved::Apart,
+    })
+}
+
+/// The songs of `ids` the mixes brought, now asked for by hand: they stay when they leave the mixes.
+pub fn asked_for<'a>(c: &mut Connection, ids: impl IntoIterator<Item = &'a nori_model::ItemKey>) -> rusqlite::Result<()> {
+    let any = c.prepare_cached(concat!("SELECT 1 FROM kept_playlists WHERE server ", nori_db::in_profile!(), " AND id=?1"))?.exists([MIXES])?;
+    if !any {
+        return Ok(());
+    }
+    let tx = c.transaction()?;
+    {
+        let mut own = tx.prepare_cached(
+            "DELETE FROM kept_brought WHERE server=coalesce(?1, sid()) AND song=?2
+               AND EXISTS (SELECT 1 FROM kept_songs k WHERE k.server=kept_brought.server AND k.song=?2 AND k.playlist=?3)",
+        )?;
+        for id in ids {
+            let (source, song) = nori_db::key_params(id);
+            own.execute(rusqlite::params![source, song, MIXES])?;
+        }
+    }
+    tx.commit()
+}
+
+/// The unfinished downloads only the mixes asked for, of each of the profile's sources.
+pub fn mixes_pending(c: &Connection) -> rusqlite::Result<Vec<nori_model::ItemKey>> {
+    let mut st = c.prepare_cached(concat!(
+        "SELECT nullif(d.server, sid()), d.id FROM kept_songs m JOIN downloads d ON d.server=m.server AND d.id=m.song
+         WHERE m.server ", nori_db::in_profile!(), " AND m.playlist=?1 AND d.done=0
+           AND EXISTS (SELECT 1 FROM kept_brought b WHERE b.server=d.server AND b.song=d.id)
+           AND NOT EXISTS (SELECT 1 FROM kept_songs k WHERE k.server=d.server AND k.song=d.id AND k.playlist<>?1)"
+    ))?;
+    let rows = st.query_map([MIXES], |r| nori_db::key_of(r, 0))?;
+    nori_db::decoded(rows, "kept mixes")
 }
 
 /// Playlist `id` holds `songs` now; `brought` came into the downloads with it. Returns the songs that left it.
@@ -212,6 +286,38 @@ mod tests {
         assert_eq!(finish(&mut c).unwrap(), ["shared"]);
         assert_eq!(kept(&mut c).unwrap(), ["q"]);
         assert_eq!(vanished(&mut c, "q").unwrap(), ["moved"], "the separate download stays");
+    }
+
+    #[test]
+    fn the_mixes_are_kept_beside_the_playlists() {
+        let mut c = nori_db::open("", "s").unwrap();
+        assert_eq!(mixes(&c).unwrap(), None);
+        downloaded(&c, &["mix", "both", "own"]);
+        c.execute("UPDATE downloads SET done=1, size=7 WHERE id<>'own'", []).unwrap();
+        keep(&mut c, MIXES, &ids(&["mix", "both", "own"]), &ids(&["mix", "both"])).unwrap();
+        keep(&mut c, "p", &ids(&["both"]), &[]).unwrap();
+        assert_eq!(kept(&mut c).unwrap(), ["p"], "no playlist to ask a source for");
+        assert_eq!(["mix", "both", "own", "none"].map(|s| saved(&c, s).unwrap()), [Saved::ForMixes(7), Saved::Apart, Saved::Apart, Saved::No]);
+
+        assert_eq!(keep(&mut c, MIXES, &[], &[]).unwrap(), ["mix"], "p holds one, the other was downloaded by itself");
+        assert_eq!(vanished(&mut c, "p").unwrap(), ["both"]);
+        c.execute("DELETE FROM downloads", []).unwrap();
+        keep(&mut c, MIXES, &ids(&["mix"]), &ids(&["mix"])).unwrap();
+        assert!(kept(&mut c).unwrap().is_empty());
+        assert_eq!(mixes(&c).unwrap(), Some(HashSet::from(["mix".to_string()])), "removing its downloads does not let the mixes go");
+    }
+
+    #[test]
+    fn a_song_of_the_mixes_downloaded_by_hand_stays() {
+        let mut c = nori_db::open("", "s").unwrap();
+        downloaded(&c, &["mix", "asked", "p"]);
+        keep(&mut c, MIXES, &ids(&["mix", "asked"]), &ids(&["mix", "asked"])).unwrap();
+        keep(&mut c, "p", &ids(&["p"]), &ids(&["p"])).unwrap();
+        let own = |s: &[&str]| ids(s).into_iter().map(nori_model::ItemKey::own).collect::<Vec<_>>();
+        asked_for(&mut c, &own(&["asked", "p", "none"])).unwrap();
+        assert_eq!(mixes_pending(&c).unwrap(), own(&["mix"]));
+        assert_eq!(vanished(&mut c, MIXES).unwrap(), ["mix"]);
+        assert_eq!(vanished(&mut c, "p").unwrap(), ["p"], "a playlist's songs stay its own");
     }
 
     #[test]

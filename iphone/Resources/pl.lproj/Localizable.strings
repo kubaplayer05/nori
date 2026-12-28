@@ -573,6 +573,7 @@
 "Keep going" = "Kontynuuj";
 "Keep it on your other devices?" = "Zostawić na innych urządzeniach?";
 "Keep listening history" = "Zapisuj historię słuchania";
+"Keep mixes downloaded" = "Pobieraj miksy automatycznie";
 "Keep playing, autofill, songs, albums, more music" = "Odtwarzaj dalej, autouzupełnianie, utwory, albumy, więcej muzyki";
 "Keep the screen on" = "Nie wygaszaj ekranu";
 "Keep there" = "Zachowaj tam";
@@ -1120,6 +1121,7 @@
 "Small" = "Mały";
 "Small speakers" = "Małe głośniki";
 "Smart" = "Inteligentne";
+"Smart downloads, automatic downloads, offline mixes" = "Inteligentne pobieranie, automatyczne pobieranie, miksy offline";
 "Smart playlist" = "Inteligentna playlista";
 "Smart playlists" = "Inteligentne playlisty";
 "Smiling" = "Uśmiech";
@@ -1358,6 +1360,7 @@
 "Unsigned" = "Niepodpisana";
 "Untitled" = "Bez tytułu";
 "Up next" = "Następne";
+"Up to 2 GB, on Wi-Fi" = "Do 2 GB, przez Wi-Fi";
 "Update" = "Aktualizuj";
 "Update %1$@" = "Zaktualizuj %1$@";
 "Update Offline search first, under Library." = "Najpierw zaktualizuj Wyszukiwanie offline w Bibliotece.";

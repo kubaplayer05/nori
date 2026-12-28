@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -132,6 +133,9 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
     fun sealed(kind: StarKind, key: ItemKey, record: Boolean): Flow<Boolean> =
         nori.library.starsVersion.mapLatest { nori.library.seals(kind, listOf(dev.nori.music.ffi.library.SealAsk(key, record))).first() }.flowOn(Dispatchers.IO)
     val downloads: StateFlow<DownloadState> = nori.downloads.state
+    val heldForWifi: StateFlow<Boolean> = combine(nori.downloads.heldForWifi, nori.downloads.marks) { held, marks ->
+        held && marks.values.none { it.phase == dev.nori.music.downloads.DownloadPhase.DOWNLOADING }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     // A process started in the background could not restart the download service; with a screen up it can.
     init { nori.downloads.resume() }
@@ -145,8 +149,19 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
      */
     fun shown() {
         viewModelScope.launch { runCatching { nori.library.syncKept(KeptCheck.SHOWN) } }
+        if (nori.settings.effective.value.keepMixes) viewModelScope.launch { logged("the kept mixes") { nori.library.syncKeptMixes() } }
         // Imported playlists not synced for a day follow their links, only while the app is on screen.
         viewModelScope.launch { logged("imports sync") { nori.library.syncImportsDue() } }
+    }
+
+    // Synced with the setting off too: that lets go of what it brought.
+    init {
+        viewModelScope.launch {
+            combine(nori.opens.map { it.second }, nori.settings.effective.map { it.keepMixes && it.tasteModel }) { core, on -> core to on }
+                .distinctUntilChanged()
+                .flatMapLatest { (_, on) -> if (on) MixStore.version.map {} else flowOf(Unit) }.conflate()
+                .collect { logged("the kept mixes") { nori.library.syncKeptMixes() } }
+        }
     }
 
     // What happened among this device's paired devices ("New device paired: MacBook").
@@ -664,12 +679,12 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
 
     // The submission has its failure in its result.
     fun retryDownloads(songs: List<Song>) = viewModelScope.launch {
-        tellDownloadSubmission(nori.downloads.download(songs))
+        tellDownloadSubmission(nori.downloads.retry(songs))
     }
     /** Every failed download again, those the screen lists and those it only counts. */
     fun retryFailedDownloads() = viewModelScope.launch {
         val failed = withContext(Dispatchers.IO) { runCatching { nori.core.downloadFailed() }.getOrDefault(emptyList()) }
-        if (failed.isNotEmpty()) tellDownloadSubmission(nori.downloads.download(failed))
+        if (failed.isNotEmpty()) tellDownloadSubmission(nori.downloads.retry(failed))
     }
     fun cancelDownloads(songs: List<Song>) = nori.downloads.cancel(songs.map { it.key })
     fun cancelAllDownloads() = nori.downloads.cancelAll()

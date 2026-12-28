@@ -240,7 +240,7 @@ private fun DrawScope.arc(color: Color, stroke: Dp, start: Float, sweep: Float) 
  * the 1 s beat recomposes only this.
  */
 @Composable
-private fun DownloadsHead(s: DownloadSections, unfinished: Int, onStop: () -> Unit, onRetry: () -> Unit) {
+private fun DownloadsHead(s: DownloadSections, unfinished: Int, held: Boolean, onStop: () -> Unit, onRetry: () -> Unit) {
     // What runs moves every second; the facts are the core's, asked again on this beat only while the
     // screen is seen and something runs.
     val running = s.active.isNotEmpty()
@@ -264,7 +264,8 @@ private fun DownloadsHead(s: DownloadSections, unfinished: Int, onStop: () -> Un
                 Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
-            if (head is DownloadLines.Head.Fetching) Text(head.pace, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
+            val pace = if (held && waiting > 0) say.waitingForWifi else (head as? DownloadLines.Head.Fetching)?.pace
+            if (pace != null) Text(pace, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
         }
         if (head is DownloadLines.Head.Working && head.pace.isNotEmpty()) Text(head.pace, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         if (head != null) {
@@ -292,7 +293,7 @@ private fun DownloadsHead(s: DownloadSections, unfinished: Int, onStop: () -> Un
  * and opens the full Download queue screen on tap.
  */
 @Composable
-internal fun DownloadsStatusCard(waiting: Int, failed: Int, active: Boolean, onClick: () -> Unit) {
+internal fun DownloadsStatusCard(waiting: Int, failed: Int, active: Boolean, held: Boolean, onClick: () -> Unit) {
     val seen = seen()
     val running = active || waiting > 0
     val beat by produceState(0, running, seen) {
@@ -324,8 +325,9 @@ internal fun DownloadsStatusCard(waiting: Int, failed: Int, active: Boolean, onC
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
-                        if (head is DownloadLines.Head.Fetching && head.pace.isNotEmpty()) Text(
-                            head.pace, Modifier.padding(start = 10.dp),
+                        val pace = if (held && waiting > 0) say.waitingForWifi else (head as? DownloadLines.Head.Fetching)?.pace.orEmpty()
+                        if (pace.isNotEmpty()) Text(
+                            pace, Modifier.padding(start = 10.dp),
                             style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1,
                         )
                     }
@@ -417,6 +419,7 @@ fun DownloadsScreen(actions: ActionsViewModel) {
     val plain = AppMotion.reduce
     val nav = LocalNav.current
     val cover = { id: String? -> actions.cover(id, CoverSize.ROW) }
+    val held by actions.heldForWifi.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf(false) }
     val s = sections
     val unfinished = remember(s) { s?.let { dev.nori.music.ffi.transfers.downloadsUnfinished(it).toInt() } ?: 0 }
@@ -435,7 +438,7 @@ fun DownloadsScreen(actions: ActionsViewModel) {
         // Until the lists are worked out there is nothing to say, not "no downloads" for a frame.
         if (s == null) return@Column
         AnimatedVisibility(unfinished > 0, enter = AppMotion.appear(), exit = AppMotion.vanish()) {
-            DownloadsHead(s, unfinished, onStop = { if (asks) confirm = true else actions.cancelAllDownloads() }, onRetry = actions::retryFailedDownloads)
+            DownloadsHead(s, unfinished, held, onStop = { if (asks) confirm = true else actions.cancelAllDownloads() }, onRetry = actions::retryFailedDownloads)
         }
         val scroll = rememberLazyListState()
         LazyColumn(Modifier.remoteRestores().fadesUnderTitle(scroll), scroll, contentPadding = PaddingValues(bottom = Space.section + LocalChromeInset.current)) {

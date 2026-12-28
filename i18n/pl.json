@@ -3333,6 +3333,9 @@
     "Navidrome counts plays since version 0.59. Time is estimated from known song lengths.": "Navidrome liczy odtworzenia od wersji 0.59. Szacowany czas obejmuje utwory o znanej długości.",
     "Only recent account history is available. Time is estimated from known song lengths.": "Widać tylko ostatnie odtworzenia z tego konta. Czas oszacowano na podstawie znanych długości utworów.",
     "Sign in to see listening history across devices.": "Zaloguj się, aby zobaczyć historię słuchania ze wszystkich urządzeń.",
-    "This source doesn’t share listening history across devices.": "To źródło nie udostępnia historii słuchania między urządzeniami."
+    "This source doesn’t share listening history across devices.": "To źródło nie udostępnia historii słuchania między urządzeniami.",
+    "Keep mixes downloaded": "Pobieraj miksy automatycznie",
+    "Up to 2 GB, on Wi-Fi": "Do 2 GB, przez Wi-Fi",
+    "Smart downloads, automatic downloads, offline mixes": "Inteligentne pobieranie, automatyczne pobieranie, miksy offline"
   }
 }
