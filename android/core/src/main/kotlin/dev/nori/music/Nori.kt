@@ -129,6 +129,7 @@ class Nori private constructor(private val context: Context) {
                     metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                     if ((was == true || without) && metered == false) {
                         syncWhenDue()
+                        keepMixes()
                         pluginScope.launch { logged("plugins: a free network") { plugins.networkChanged() } }
                     }
                     without = false
@@ -139,6 +140,13 @@ class Nori private constructor(private val context: Context) {
                 }
             })
         }
+    }
+
+    /** The mixes kept downloaded wait for a network that costs nothing: on it now. */
+    private fun keepMixes() {
+        if (!settings.effective.value.keepMixes) return
+        downloads.freeNetwork()
+        pluginScope.launch { logged("the kept mixes") { library.syncKeptMixes() } }
     }
 
     private fun retryPending() {
@@ -336,7 +344,7 @@ class Nori private constructor(private val context: Context) {
     }
     /** The playlist import under way, which goes on while the app is away. */
     val imports = dev.nori.music.data.Imports(context, language, ::client)
-    val downloads = Downloads(context, language, ::core, ::client, { coreNow }, { analyses }, lazySources, settings) { http.watch }
+    val downloads = Downloads(context, language, ::core, ::client, { coreNow }, { analyses }, lazySources, settings, { http.watch }) { http.onMobileData }
     val dac = BitPerfect(context, language)
     private val pluginScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO + caught)
     /** Where the profiles' changes a caller doesn't wait for go on, on the main thread as the UI's do. */

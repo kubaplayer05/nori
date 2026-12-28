@@ -57,6 +57,8 @@
     <string name="settings_similar_listenbrainz_detail">Comparte artistas y títulos de canciones</string>
     <string name="settings_offline_mode">Modo sin conexión</string>
     <string name="settings_bridge_offline">Sin conexión, usar descargas</string>
+    <string name="settings_keep_mixes">Mantener mixes descargados</string>
+    <string name="settings_keep_mixes_detail">Hasta 2 GB, con Wi-Fi</string>
     <string name="settings_play_on_bluetooth">Reanudar al conectar Bluetooth</string>
     <string name="settings_section_equalizer">Ecualizador</string>
     <string name="settings_section_volume">Volumen</string>
@@ -349,6 +351,7 @@
     <string name="settings_hint_auto_fill_remote">La autorreproducción puede elegir canciones que aún no tienes</string>
     <string name="settings_hint_auto_fill_live">La autorreproducción puede elegir grabaciones en directo</string>
     <string name="settings_hint_similar_listenbrainz">Pide a ListenBrainz mixes instantáneos y autorreproducción. Envía el artista y la canción</string>
+    <string name="settings_hint_keep_mixes">Descargas inteligentes, descargas automáticas, mixes sin conexión</string>
     <string name="settings_hint_bridge_offline">Si el servidor se cae, sigue sonando desde las descargas</string>
     <string name="settings_hint_play_on_bluetooth">Auriculares, altavoz o coche: la cola sigue donde se quedó</string>
     <string name="settings_hint_autoeq_auto">Aplica una curva de corrección conocida al conectar auriculares</string>

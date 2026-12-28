@@ -73,6 +73,8 @@
     <string name="settings_similar_listenbrainz_detail">Shares artist and song names</string>
     <string name="settings_offline_mode">Offline mode</string>
     <string name="settings_bridge_offline">Play downloads when offline</string>
+    <string name="settings_keep_mixes">Keep mixes downloaded</string>
+    <string name="settings_keep_mixes_detail">Up to 2 GB, on Wi-Fi</string>
     <string name="settings_play_on_bluetooth">Resume when Bluetooth connects</string>
 
     <!-- Sound. -->
@@ -406,6 +408,7 @@
     <string name="settings_hint_auto_fill_remote">Let autoplay pick songs not in your library yet</string>
     <string name="settings_hint_auto_fill_live">Let autoplay pick live recordings</string>
     <string name="settings_hint_similar_listenbrainz">Asks ListenBrainz for instant mixes and autoplay. Sends the artist and song name</string>
+    <string name="settings_hint_keep_mixes">Smart downloads, automatic downloads, offline mixes</string>
     <string name="settings_hint_bridge_offline">If the server drops, keep playing from downloads</string>
     <string name="settings_hint_play_on_bluetooth">Headphones, a speaker or a car: the queue goes on where it stopped</string>
     <string name="settings_hint_autoeq_auto">Applies a known correction curve when headphones connect</string>

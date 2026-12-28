@@ -230,6 +230,7 @@ private val SETTING_WORDS: Map<String, Pair<Int, Int>> = mapOf(
     "similarListenBrainz" to (R.string.settings_similar_listenbrainz to R.string.settings_hint_similar_listenbrainz),
     "offlineMode" to (R.string.settings_offline_mode to 0),
     "bridgeOffline" to (R.string.settings_bridge_offline to R.string.settings_hint_bridge_offline),
+    "keepMixes" to (R.string.settings_keep_mixes to R.string.settings_hint_keep_mixes),
     "playOnBluetooth" to (R.string.settings_play_on_bluetooth to 0),
     "autoEqAuto" to (R.string.settings_autoeq_auto to R.string.settings_hint_autoeq_auto),
     "autoEqDownload" to (R.string.settings_autoeq_list to R.string.settings_hint_autoeq_list),
@@ -612,6 +613,7 @@ private class PageBuilder(val res: Resources, val p: StoredPrefs, val f: Setting
         "autoMix" -> if (s.usesBeatModel) str(R.string.settings_beat_model_cost) else ""
         "similarListenBrainz" -> str(R.string.settings_similar_listenbrainz_detail)
         "castOriginal" -> str(R.string.settings_hint_cast_original)
+        "keepMixes" -> str(R.string.settings_keep_mixes_detail)
         "bitPerfect" -> bitPerfectWords(f.dac)
         "offload" -> if (f.dac.device != null) str(R.string.settings_offload_usb) else if (s.offloadPaused) str(R.string.settings_offload_paused) else ""
         else -> ""

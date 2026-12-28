@@ -57,6 +57,8 @@
     <string name="settings_similar_listenbrainz_detail">Udostępnia wykonawców i tytuły utworów</string>
     <string name="settings_offline_mode">Tryb offline</string>
     <string name="settings_bridge_offline">Odtwarzaj pobrane utwory offline</string>
+    <string name="settings_keep_mixes">Pobieraj miksy automatycznie</string>
+    <string name="settings_keep_mixes_detail">Do 2 GB, przez Wi-Fi</string>
     <string name="settings_play_on_bluetooth">Wznawiaj po połączeniu Bluetooth</string>
     <string name="settings_section_equalizer">EQ</string>
     <string name="settings_section_volume">Głośność</string>
@@ -367,6 +369,7 @@
     <string name="settings_hint_auto_fill_remote">Autoodtwarzanie może wybrać utwory spoza biblioteki</string>
     <string name="settings_hint_auto_fill_live">Autoodtwarzanie może wybrać nagrania z koncertów</string>
     <string name="settings_hint_similar_listenbrainz">Pyta ListenBrainz o szybkie miksy i autoodtwarzanie. Wysyła wykonawcę i tytuł</string>
+    <string name="settings_hint_keep_mixes">Inteligentne pobieranie, automatyczne pobieranie, miksy offline</string>
     <string name="settings_hint_bridge_offline">Po utracie połączenia z serwerem odtwarzaj pobrane utwory</string>
     <string name="settings_hint_play_on_bluetooth">Po podłączeniu słuchawek, głośnika lub samochodu wznów odtwarzanie od miejsca zatrzymania</string>
     <string name="settings_hint_autoeq_auto">Stosuje znaną krzywą korekcji po podłączeniu słuchawek</string>

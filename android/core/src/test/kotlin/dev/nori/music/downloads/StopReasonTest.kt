@@ -17,4 +17,10 @@ class StopReasonTest {
             assertEquals("downloads held by the open profile: $held", want, stopReasons(ids, held?.let { it::contains }))
         }
     }
+
+    @Test fun theKeptMixesWaitForWifi() {
+        val ids = listOf("mix", "asked", "theirs")
+        val want = listOf("mix" to Downloads.STOP_MOBILE_DATA, "asked" to Download.STOP_REASON_NONE, "theirs" to away)
+        assertEquals(want, stopReasons(ids, setOf("mix", "asked")::contains, setOf("mix", "theirs")))
+    }
 }

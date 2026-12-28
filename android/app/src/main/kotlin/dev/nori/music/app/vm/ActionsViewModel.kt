@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -145,8 +146,20 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
      */
     fun shown() {
         viewModelScope.launch { runCatching { nori.library.syncKept(KeptCheck.SHOWN) } }
+        if (nori.settings.effective.value.keepMixes) viewModelScope.launch { logged("the kept mixes") { nori.library.syncKeptMixes() } }
         // Imported playlists not synced for a day follow their links, only while the app is on screen.
         viewModelScope.launch { logged("imports sync") { nori.library.syncImportsDue() } }
+    }
+
+    // The kept mixes are looked at as a profile opens, as one is drawn anew and as the setting changes:
+    // switched off, they are let go.
+    init {
+        viewModelScope.launch {
+            combine(nori.opens.map { it.second }, nori.settings.effective.map { it.keepMixes && it.tasteModel }) { core, on -> core to on }
+                .distinctUntilChanged()
+                .flatMapLatest { (_, on) -> if (on) MixStore.version.map {} else flowOf(Unit) }.conflate()
+                .collect { logged("the kept mixes") { nori.library.syncKeptMixes() } }
+        }
     }
 
     // What happened among this device's paired devices ("New device paired: MacBook").
