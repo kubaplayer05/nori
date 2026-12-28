@@ -209,10 +209,12 @@ impl Core {
     /// Queues `songs` for download, each in the rows of its source; see [`DownloadQueued`]. A song whose
     /// source's rules keep no downloads is left out.
     pub fn download_queue(&self, songs: Vec<crate::Song>) -> crate::Result<DownloadQueued> {
-        // Retrying a failed song only asks for it again; any other one asked for by hand is no longer the mixes'.
-        let ids: Vec<ItemKey> = songs.iter().map(Keyed::key).collect();
-        let ids = self.downloads.with(|t| ids.into_iter().filter(|id| t.phase(id) != Some(nori_model::DownloadPhase::Failed)).collect::<Vec<_>>());
-        kept::asked_for(&mut self.db.lock(), &ids)?;
+        kept::asked_for(&mut self.db.lock(), &songs.iter().map(Keyed::key).collect::<Vec<_>>())?;
+        self.queue_kept(songs)
+    }
+
+    /// Queues failed `songs` again. Unlike [`Core::download_queue`], the kept mixes' stay the mixes'.
+    pub fn download_retry(&self, songs: Vec<crate::Song>) -> crate::Result<DownloadQueued> {
         self.queue_kept(songs)
     }
 

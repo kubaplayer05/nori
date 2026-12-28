@@ -679,12 +679,12 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
 
     // The submission has its failure in its result.
     fun retryDownloads(songs: List<Song>) = viewModelScope.launch {
-        tellDownloadSubmission(nori.downloads.download(songs))
+        tellDownloadSubmission(nori.downloads.retry(songs))
     }
     /** Every failed download again, those the screen lists and those it only counts. */
     fun retryFailedDownloads() = viewModelScope.launch {
         val failed = withContext(Dispatchers.IO) { runCatching { nori.core.downloadFailed() }.getOrDefault(emptyList()) }
-        if (failed.isNotEmpty()) tellDownloadSubmission(nori.downloads.download(failed))
+        if (failed.isNotEmpty()) tellDownloadSubmission(nori.downloads.retry(failed))
     }
     fun cancelDownloads(songs: List<Song>) = nori.downloads.cancel(songs.map { it.key })
     fun cancelAllDownloads() = nori.downloads.cancelAll()

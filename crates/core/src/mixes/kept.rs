@@ -2,6 +2,7 @@
 //! nori-transfers' (`kept`), as for a kept playlist.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use nori_transfers::kept::{self, Saved, Update, MIXES as KEPT};
 use nori_transfers::transfers::{expected_bytes, HeldState};
@@ -21,11 +22,11 @@ pub struct KeptMixes {
     pub change: KeptChange,
 }
 
-/// The songs of `mixes` that fit in `limit`: the first of every mix, then the second of every mix, so each
-/// keeps its beginning. Never a provider's: fetching one starts a download on the server.
-fn fitting(mixes: &[Vec<Song>], limit: u64, mut cost: impl FnMut(&Song) -> crate::Result<u64>) -> crate::Result<Vec<Song>> {
+/// The songs of `mixes` that fit in `limit`, and those that don't: the first of every mix, then the second of
+/// every mix, so each keeps its beginning. Never a provider's: fetching one starts a download on the server.
+fn fitting(mixes: &[Vec<Song>], limit: u64, mut cost: impl FnMut(&Song) -> crate::Result<u64>) -> crate::Result<(Vec<Song>, Vec<Song>)> {
     let longest = mixes.iter().map(Vec::len).max().unwrap_or(0);
-    let (mut left, mut seen, mut out) = (limit, HashSet::new(), Vec::new());
+    let (mut left, mut seen, mut fit, mut over) = (limit, HashSet::new(), Vec::new(), Vec::new());
     for song in (0..longest).flat_map(|at| mixes.iter().filter_map(move |m| m.get(at))) {
         if song.is_provider() || !seen.insert(song.key()) {
             continue;
@@ -33,10 +34,12 @@ fn fitting(mixes: &[Vec<Song>], limit: u64, mut cost: impl FnMut(&Song) -> crate
         let bytes = cost(song)?;
         if bytes <= left {
             left -= bytes;
-            out.push(song.clone());
+            fit.push(song.clone());
+        } else {
+            over.push(song.clone());
         }
     }
-    Ok(out)
+    Ok((fit, over))
 }
 
 /// About how many bytes downloading `song` at `kbps` (0: the original file) takes. A streaming plugin's
@@ -83,11 +86,11 @@ impl Core {
             mix.retain(|s| held.contains_key(&s.source) && self.rules_of(&s.source).is_some_and(|r| r.downloads));
         }
         let kbps = self.session.settings.in_effect(|p| p.download.bit_rate);
-        let songs = fitting(&drawn, limit, |song| {
+        let (songs, over) = fitting(&drawn, limit, |song| {
             Ok(match self.rows_of(&song.source, |c| kept::saved(c, &song.id))? {
                 Some(Saved::Apart) => 0,
                 Some(Saved::ForMixes(bytes)) if bytes > 0 => bytes,
-                // Removed by hand: it stays out until it leaves the mixes.
+                // Removed by hand or for room: it stays out until it leaves the mixes.
                 Some(Saved::No) if held[&song.source].contains(&song.id) => 0,
                 _ => estimate(song, kbps),
             })
@@ -100,12 +103,22 @@ impl Core {
         let mut change = KeptChange { queued, gone: Vec::new() };
         for (source, before) in held.drain() {
             let now: Vec<String> = songs.iter().filter(|s| s.source == source).map(|s| s.id.clone()).collect();
-            if now.len() == before.len() && now.iter().all(|id| before.contains(id)) {
+            let trimmed: Vec<String> = over.iter().filter(|s| s.source == source && before.contains(&s.id)).map(|s| s.id.clone()).collect();
+            if trimmed.is_empty() && now.len() == before.len() && now.iter().all(|id| before.contains(id)) {
                 continue;
             }
+            // Its file was larger than estimated. Forgotten, it would be estimated small and fetched again.
+            let remembered: Option<Vec<String>> = (!trimmed.is_empty()).then(|| now.iter().cloned().chain(trimmed).collect());
             let brought = change.queued.fresh.iter().filter(|k| k.source == source).map(|k| k.id.clone()).collect();
             let keep = Update::Keep { id: KEPT.into(), name: None, songs: now, brought };
-            let gone = self.rows_of(&source, |c| kept::apply(c, keep))?.unwrap_or_default();
+            let gone = self.rows_of(&source, |c| {
+                let gone = kept::apply(c, keep)?;
+                if let Some(songs) = remembered {
+                    kept::keep(c, KEPT, &songs, &[])?;
+                }
+                Ok(gone)
+            })?;
+            let gone = gone.unwrap_or_default();
             change.gone.extend(gone.into_iter().map(|id| ItemKey { source: source.clone(), id }));
         }
         Ok(change)
@@ -139,7 +152,14 @@ impl Client {
     /// Brings the kept mixes up to date. Changes nothing on a metered network. Switched off, it lets go of
     /// what keeping brought, on any network.
     pub async fn kept_mixes_sync(&self) -> NetResult<KeptMixes> {
-        let _sync = self.core.kept_sync.lock().await;
+        // The members' too: their kept playlists share the rows. In one order, so two groups can't deadlock.
+        let mut locks: Vec<_> = std::iter::once(self.core.kept_sync.clone()).chain(self.core.others().into_iter().map(|(_, c)| c.core.kept_sync.clone())).collect();
+        locks.sort_by_key(|l| Arc::as_ptr(l) as usize);
+        locks.dedup_by(|a, b| Arc::ptr_eq(a, b));
+        let mut taken = Vec::with_capacity(locks.len());
+        for lock in &locks {
+            taken.push(lock.lock().await);
+        }
         if !self.core.keeps_mixes() {
             return Ok(KeptMixes { drawn: false, change: self.core.release_mixes()? });
         }
@@ -170,8 +190,6 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
     use crate::client::tests::{block, client, Fake};
     use crate::client::NetProfile;
@@ -302,15 +320,43 @@ mod tests {
         assert_eq!(keep(35), ["a1", "a2", "b1"]);
         assert_eq!(keep(35), ["a1", "a2", "b1"]);
         assert_eq!(keep(20), ["a1", "b1"], "a smaller limit lets go of the rest");
+        assert_eq!(keep(35), ["a1", "b1", "b2"], "one let go for room stays out while it is in the mixes");
         c.core.download_queue(songs(&["a1"])).unwrap();
-        assert_eq!(keep(20), ["a1", "a2", "b1"], "a song downloaded by hand takes none of the mixes' room");
+        assert_eq!(keep(30), ["a1", "a3", "b1", "b2"], "a song downloaded by hand takes none of the mixes' room");
 
         c.core.session.settings.edit_by_name("download", "128:opus").unwrap();
         assert_eq!(estimate(&song("x"), 128), 200 * 128 * 125);
-        assert_eq!(keep(20), ["a1", "a2", "b1"]);
-        assert_eq!(keep(27), ["a1", "a2", "a3", "b1", "b2"], "two files of 10 MB and two of 3.2");
+        assert_eq!(keep(34), ["a1", "a3", "b1", "b2", "b3"], "three files of 10 MB and one of 3.2");
         assert_eq!(estimate(&Song { suffix: "flac".into(), ..Song::only_id("x".into()) }, 0), 37_500_000, "a server's of unknown size counts as lossless");
         assert_eq!(estimate(&Song { duration: 240, ..Song::only_id("yt-x".into()) }, 0), 7_680_000, "a streaming plugin's does not");
+    }
+
+    #[test]
+    fn files_larger_than_estimated_are_let_go_once() {
+        let (c, _) = keeping(&[]);
+        let stream = |id: &str| Song { duration: 200, ..Song::only_id(id.into()) };
+        draw(&c, 0, ["a", "b", "c"].map(stream).to_vec());
+        let keep = || {
+            let change = c.core.keep_mixes(20 * MB).unwrap();
+            c.core.download_settle(change.queued.fresh.clone(), vec![true; change.queued.fresh.len()]).unwrap();
+            c.core.db.lock().execute("UPDATE downloads SET size=12000000", []).unwrap();
+            c.core.download_settle(change.gone.clone(), vec![false; change.gone.len()]).unwrap();
+            (change.queued.fresh, change.gone)
+        };
+        assert_eq!(keep(), (own(&["a", "b", "c"]), vec![]));
+        assert_eq!(keep(), (vec![], own(&["b", "c"])));
+        assert_eq!(keep(), (vec![], vec![]), "not fetched again");
+    }
+
+    #[test]
+    fn a_failed_song_downloaded_by_hand_stays() {
+        let (c, _) = keeping(&["retried", "by hand"]);
+        let ids = sync(&c).queued.fresh;
+        c.core.downloads.with(|t| ids.iter().for_each(|id| _ = t.followed(id, crate::transfers::FAILED, 0)));
+        assert_eq!(c.core.download_retry(songs(&["retried"])).unwrap().again, own(&["retried"]));
+        c.core.download_queue(songs(&["by hand"])).unwrap();
+        switch(&c, false);
+        assert_eq!(sync(&c).gone, own(&["retried"]));
     }
 
     #[test]
