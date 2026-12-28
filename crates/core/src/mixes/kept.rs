@@ -1,5 +1,5 @@
-//! The mixes on Home kept downloaded, while `StoredPrefs::keep_mixes` is on. What keeping brought and what
-//! may go is nori-transfers' (`kept`), as for a kept playlist; which songs the mixes keep is decided here.
+//! Which songs the mixes keep downloaded while `StoredPrefs::keep_mixes` is on. What may go again is
+//! nori-transfers' (`kept`), as for a kept playlist.
 
 use std::collections::{HashMap, HashSet};
 
@@ -11,11 +11,9 @@ use crate::client::{Client, NetResult};
 use crate::transfers::KeptChange;
 use crate::{Core, ItemKey, Keyed, Song};
 
-/// The bytes the mixes' own downloads may take.
 pub const KEPT_BYTES: u64 = 2_000_000_000;
 
-/// What bringing the kept mixes up to date did: whether a mix was drawn anew, which the client shows, and
-/// the downloads to make and to remove.
+/// Whether a mix was drawn anew, and the downloads to make and to remove.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(feature = "ffi", derive(uniffi::Record))]
 pub struct KeptMixes {
@@ -23,9 +21,8 @@ pub struct KeptMixes {
     pub change: KeptChange,
 }
 
-/// The songs of `mixes` that fit in `limit`, each costing `cost`: the first song of every mix, then the
-/// second of every mix, so a small limit leaves each mix its beginning. A song too big for what is left is
-/// passed over. Never a provider's: fetching one starts a download on the server.
+/// The songs of `mixes` that fit in `limit`: the first of every mix, then the second of every mix, so each
+/// keeps its beginning. Never a provider's: fetching one starts a download on the server.
 fn fitting(mixes: &[Vec<Song>], limit: u64, mut cost: impl FnMut(&Song) -> crate::Result<u64>) -> crate::Result<Vec<Song>> {
     let longest = mixes.iter().map(Vec::len).max().unwrap_or(0);
     let (mut left, mut seen, mut out) = (limit, HashSet::new(), Vec::new());
@@ -42,24 +39,25 @@ fn fitting(mixes: &[Vec<Song>], limit: u64, mut cost: impl FnMut(&Song) -> crate
     Ok(out)
 }
 
-/// About how many bytes downloading `song` at `kbps` (0: the original file) takes. One the server gives no
-/// size for counts as lossless, so the limit holds without it.
+/// About how many bytes downloading `song` at `kbps` (0: the original file) takes. A streaming plugin's
+/// song states neither size nor file type; a server's of unknown size may be lossless.
 fn estimate(song: &Song, kbps: i32) -> u64 {
+    const STREAMED_KBPS: i32 = 256;
     const LOSSLESS_KBPS: i32 = 1_000;
     const UNKNOWN_S: i64 = 300;
+    let unsized_kbps = if song.suffix.is_empty() { STREAMED_KBPS } else { LOSSLESS_KBPS };
     match expected_bytes(song.size as i64, song.duration as i64, kbps) {
-        0 => expected_bytes(0, if song.duration > 0 { song.duration as i64 } else { UNKNOWN_S }, LOSSLESS_KBPS) as u64,
+        0 => expected_bytes(0, if song.duration > 0 { song.duration as i64 } else { UNKNOWN_S }, unsized_kbps) as u64,
         bytes => bytes.max(0) as u64,
     }
 }
 
 impl Core {
-    /// The sources whose rows hold the mixes' downloads: this profile's own (None) and its others.
     fn kept_sources(&self) -> Vec<Option<String>> {
         std::iter::once(None).chain(self.others().into_iter().map(|(id, _)| Some(id))).collect()
     }
 
-    /// `f` of the rows of `source`; None for a source the profile no longer has.
+    /// None for a source the profile no longer has.
     fn rows_of<R>(&self, source: &Option<String>, f: impl FnOnce(&mut rusqlite::Connection) -> rusqlite::Result<R>) -> crate::Result<Option<R>> {
         Ok(match source {
             None => Some(f(&mut self.db.lock())?),
@@ -67,19 +65,17 @@ impl Core {
         })
     }
 
-    /// Each source's songs the mixes hold.
     fn mixes_held(&self) -> crate::Result<HashMap<Option<String>, HashSet<String>>> {
         self.kept_sources().into_iter().map(|source| Ok((source.clone(), self.rows_of(&source, |c| kept::mixes(c))?.flatten().unwrap_or_default()))).collect()
     }
 
-    /// The songs of every mix; None until each is drawn.
+    /// None until every mix is drawn.
     fn mixes_drawn(&self) -> Option<Vec<Vec<Song>>> {
         let board = self.board.lock();
         MIXES.iter().map(|spec| board.drawn.get(spec.id).map(|d| d.songs.clone())).collect()
     }
 
-    /// Makes the downloads follow the mixes as drawn, their own within `limit` bytes. Nothing changes while a
-    /// mix is not drawn: its songs would be taken for gone.
+    /// Nothing changes while a mix is not drawn: its songs would be taken for gone.
     fn keep_mixes(&self, limit: u64) -> crate::Result<KeptChange> {
         let Some(mut drawn) = self.mixes_drawn() else { return Ok(KeptChange::default()) };
         let mut held = self.mixes_held()?;
@@ -115,7 +111,6 @@ impl Core {
         Ok(change)
     }
 
-    /// Lets go of what keeping the mixes brought, once they are kept no more.
     fn release_mixes(&self) -> crate::Result<KeptChange> {
         let mut change = KeptChange::default();
         for source in self.kept_sources() {
@@ -125,7 +120,6 @@ impl Core {
         Ok(change)
     }
 
-    /// Whether the mixes stay downloaded: the switch, and the listening history they are drawn from.
     fn keeps_mixes(&self) -> bool {
         self.session.settings.in_effect(|p| p.keep_mixes && p.taste_model)
     }
@@ -133,8 +127,8 @@ impl Core {
 
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Core {
-    /// The unfinished downloads only the kept mixes asked for. They wait while the network is metered; the
-    /// host's downloader holds what nobody agreed to by itself, Android's is told of these.
+    /// The unfinished downloads only the kept mixes asked for, which a client's own downloader holds on a
+    /// metered network.
     pub fn kept_mixes_pending(&self) -> crate::Result<Vec<ItemKey>> {
         Ok(kept::mixes_pending(&self.db.lock())?)
     }
@@ -142,10 +136,8 @@ impl Core {
 
 #[cfg_attr(feature = "ffi", uniffi::export)]
 impl Client {
-    /// Brings the mixes kept downloaded up to date: today's are drawn, new songs queued within [`KEPT_BYTES`]
-    /// and the ones that left every mix let go, unless they were downloaded by hand or a kept playlist holds
-    /// them. Waits, changing nothing, for an unmetered network. Switched off, what keeping brought is let go
-    /// whatever the network, and nothing more is done.
+    /// Brings the kept mixes up to date. Changes nothing on a metered network. Switched off, it lets go of
+    /// what keeping brought, on any network.
     pub async fn kept_mixes_sync(&self) -> NetResult<KeptMixes> {
         let _sync = self.core.kept_sync.lock().await;
         if !self.core.keeps_mixes() {
@@ -166,8 +158,8 @@ impl Client {
         self.transport.network() == crate::transport::Network::Unmetered && !self.offline_mode()
     }
 
-    /// Whether the mixes stay as they are past their day: kept downloaded with no free network, a new draw
-    /// would show songs that can't be fetched in place of those that are here.
+    /// Whether the mixes stay as they are past their day: without a free network, a new draw would show
+    /// songs that can't be fetched in place of those that are here.
     pub(crate) fn mixes_stand(&self) -> bool {
         self.core.keeps_mixes()
             && !self.free_network()
@@ -199,7 +191,6 @@ mod tests {
         ids.iter().copied().map(ItemKey::own).collect()
     }
 
-    /// Mix `at` of today holds `songs`.
     fn draw(c: &Client, at: usize, songs: Vec<Song>) {
         let spec = &MIXES[at];
         let period = spec.period(crate::library::local_epoch_day());
@@ -226,7 +217,6 @@ mod tests {
         block(c.kept_mixes_sync()).unwrap().change
     }
 
-    /// Syncs, and finishes what it queued.
     fn synced(c: &Client) -> (Vec<ItemKey>, Vec<ItemKey>) {
         let mut change = sync(c);
         c.core.download_settle(change.queued.fresh.clone(), vec![true; change.queued.fresh.len()]).unwrap();
@@ -276,7 +266,6 @@ mod tests {
         c.core.download_queue(songs(&["before"])).unwrap();
         c.core.download_playlist("p".into(), songs(&["kept"])).unwrap();
         assert_eq!(synced(&c).0, own(&["after", "later", "mix"]));
-        // An album downloaded by hand holds one of the mixes' songs, and so does a playlist kept since.
         assert!(c.core.download_queue(songs(&["after"])).unwrap().fresh.is_empty());
         c.core.download_playlist("q".into(), songs(&["later"])).unwrap();
         draw(&c, 0, Vec::new());
@@ -316,12 +305,12 @@ mod tests {
         c.core.download_queue(songs(&["a1"])).unwrap();
         assert_eq!(keep(20), ["a1", "a2", "b1"], "a song downloaded by hand takes none of the mixes' room");
 
-        // The size a finished file has counts, whatever the quality is now.
         c.core.session.settings.edit_by_name("download", "128:opus").unwrap();
         assert_eq!(estimate(&song("x"), 128), 200 * 128 * 125);
         assert_eq!(keep(20), ["a1", "a2", "b1"]);
         assert_eq!(keep(27), ["a1", "a2", "a3", "b1", "b2"], "two files of 10 MB and two of 3.2");
-        assert_eq!(estimate(&Song::only_id("x".into()), 0), 37_500_000, "one of unknown size counts as lossless");
+        assert_eq!(estimate(&Song { suffix: "flac".into(), ..Song::only_id("x".into()) }, 0), 37_500_000, "a server's of unknown size counts as lossless");
+        assert_eq!(estimate(&Song { duration: 240, ..Song::only_id("yt-x".into()) }, 0), 7_680_000, "a streaming plugin's does not");
     }
 
     #[test]
@@ -347,7 +336,6 @@ mod tests {
         assert_eq!(sync(&c), KeptChange::default());
     }
 
-    /// Away from a free network the kept mixes stay the ones that are downloaded, whatever the day.
     #[test]
     fn kept_mixes_stand_until_the_next_free_network() {
         let (c, wire) = keeping(&["a"]);
@@ -370,7 +358,6 @@ mod tests {
         assert_eq!((shown(), change.change.queued.fresh, change.change.gone), (vec!["x".to_string()], own(&["x"]), own(&["a"])));
     }
 
-    /// A provider's song starts a download on the server as it is fetched: the mixes never ask for one.
     #[test]
     fn provider_songs_are_never_fetched() {
         let (c, _) = keeping(&["a", "ext-deezer-song-1"]);
