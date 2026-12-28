@@ -551,6 +551,7 @@ fn setting_words(name: &str, s: &SettingsState) -> (String, String) {
         "updateBeta" => (tr("Beta updates"), tr("Test versions of the next release. They may have bugs")),
         "offlineMode" => (tr("Offline mode"), ""),
         "bridgeOffline" => (tr("Play downloads when offline"), ""),
+        "keepMixes" => (tr("Keep mixes downloaded"), tr("Up to 2 GB, on Wi-Fi")),
         "playOnBluetooth" => (tr("Resume when Bluetooth connects"), ""),
         "autoEqAuto" => (tr("AutoEQ for headphones"), ""),
         "autoEqDownload" => (tr("AutoEQ list updates"), ""),

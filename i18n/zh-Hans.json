@@ -3171,6 +3171,9 @@
     "Navidrome counts plays since version 0.59. Time is estimated from known song lengths.": "Navidrome 从 0.59 版开始统计播放次数。收听时间根据已知的歌曲时长估算。",
     "Only recent account history is available. Time is estimated from known song lengths.": "仅显示此账号最近的播放记录。收听时间根据已知的歌曲时长估算。",
     "Sign in to see listening history across devices.": "请登录以查看所有设备的播放记录。",
-    "This source doesn’t share listening history across devices.": "此来源不支持跨设备共享播放记录。"
+    "This source doesn’t share listening history across devices.": "此来源不支持跨设备共享播放记录。",
+    "Keep mixes downloaded": "自动下载混合",
+    "Up to 2 GB, on Wi-Fi": "最多 2 GB，仅限 Wi-Fi",
+    "Smart downloads, automatic downloads, offline mixes": "智能下载、自动下载、离线混合"
   }
 }

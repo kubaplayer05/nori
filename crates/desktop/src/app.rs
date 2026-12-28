@@ -5294,10 +5294,10 @@ impl App {
     fn redraw_mix(&self) {
         let (Some(PageShown::Mix(Some((id, _)))), Some(s)) = (&self.page, &self.session) else { return };
         let id = id.clone();
-        let (client, core, tx) = (s.client.clone(), s.core.clone(), self.tx.clone());
+        let (handle, tx) = (nori_host::session::Handle::clone(s), self.tx.clone());
         nori_host::spawn("nori-mix-redraw", move || {
-            nori_core::transport::block_on(client.mix_ensure(id.clone(), true));
-            if let nori_core::mixes::board::MixLookup::Ready { sheet } = core.mix_page(id.clone()) {
+            handle.redraw_mix(id.clone());
+            if let nori_core::mixes::board::MixLookup::Ready { sheet } = handle.core.mix_page(id.clone()) {
                 tx.send(Msg::Data(Req::Page(PageAsk::Mix(id)), Ok(Data::Page(PageGot::Mix(Box::new(sheet))))));
             }
         });

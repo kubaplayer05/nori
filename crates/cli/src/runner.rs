@@ -1846,9 +1846,9 @@ impl Runner {
             }),
             Cmd::EditPlaylist { playlist, change, said } => self.playlist_change(s, app, playlist, change, said, None),
             Cmd::RedrawMix(mix) => {
-                let (client, tx, id) = (s.client.clone(), self.tx.clone(), s.id);
+                let (handle, tx, id) = (nori_host::session::Handle::clone(s), self.tx.clone(), s.id);
                 nori_host::spawn("nori-mix", move || {
-                    block_on(client.mix_ensure(mix.clone(), true));
+                    handle.redraw_mix(mix.clone());
                     let _ = tx.send(Msg::From(id, Box::new(Msg::Reload(crate::backend::Req::Mix(mix)))));
                 });
             }

@@ -573,6 +573,7 @@
 "Keep going" = "繼續支持";
 "Keep it on your other devices?" = "在其他裝置上保留嗎？";
 "Keep listening history" = "保留收聽紀錄";
+"Keep mixes downloaded" = "自動下載混合";
 "Keep playing, autofill, songs, albums, more music" = "繼續播放、自動填入、歌曲、專輯、更多音樂";
 "Keep the screen on" = "螢幕恆亮";
 "Keep there" = "在其他裝置上保留";
@@ -1120,6 +1121,7 @@
 "Small" = "小";
 "Small speakers" = "小喇叭";
 "Smart" = "智慧";
+"Smart downloads, automatic downloads, offline mixes" = "智慧下載、自動下載、離線混合";
 "Smart playlist" = "智慧播放清單";
 "Smart playlists" = "智慧播放清單";
 "Smiling" = "微笑";
@@ -1358,6 +1360,7 @@
 "Unsigned" = "未簽署";
 "Untitled" = "無標題";
 "Up next" = "即將播放";
+"Up to 2 GB, on Wi-Fi" = "最多 2 GB，僅限 Wi-Fi";
 "Update" = "更新";
 "Update %1$@" = "更新 %1$@";
 "Update Offline search first, under Library." = "請先在「音樂庫」中更新離線搜尋。";

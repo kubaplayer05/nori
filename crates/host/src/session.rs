@@ -837,6 +837,7 @@ impl Session {
         self.resume_downloads();
         self.settle_rules();
         self.sync_kept(nori_core::transfers::KeptCheck::Opened);
+        self.sync_kept_mixes();
         self.keep_download_covers();
     }
 
@@ -1384,6 +1385,9 @@ impl Handle {
                 });
             }
             self.sync_kept(nori_core::transfers::KeptCheck::Shown);
+            if self.keeps_mixes() {
+                self.sync_kept_mixes();
+            }
             if self.core.any_rescans() {
                 self.rescan();
             } else {
@@ -1426,6 +1430,9 @@ impl Handle {
         }
         if let Some(r) = self.remote() {
             r.network_back();
+        }
+        if self.keeps_mixes() {
+            self.sync_kept_mixes();
         }
         self.network_cost_changed();
         (self.out)(Said::NetworkBack);
@@ -1777,6 +1784,33 @@ impl Handle {
         });
     }
 
+    /// Brings the mixes kept downloaded up to date, or lets go of them once the setting is off
+    /// (`Client::kept_mixes_sync`). On mobile data it waits for [`Handle::network_back`].
+    fn sync_kept_mixes(&self) {
+        if self.offline || !self.rules().downloads {
+            return;
+        }
+        let me = self.clone();
+        self.run(async move {
+            match me.client.kept_mixes_sync().await {
+                Ok(kept) => me.kept_changed(kept.change, MobileData::Unapproved),
+                Err(e) => nori_core::alog::info(&format!("keeping the mixes downloaded: {e}")),
+            }
+        });
+    }
+
+    /// Draws mix `id` again, and downloads its new songs where the mixes are kept. Waits for the server's
+    /// songs; not on a UI thread.
+    pub fn redraw_mix(&self, id: String) {
+        if nori_core::transport::block_on(self.client.mix_ensure(id, true)) && self.keeps_mixes() {
+            self.sync_kept_mixes();
+        }
+    }
+
+    fn keeps_mixes(&self) -> bool {
+        self.core.session.settings.in_effect(|p| p.keep_mixes)
+    }
+
     /// Changes `playlist` where it is kept (`Client::playlist_change`); what it changed of the downloads
     /// follows. Waits for it; not on a UI thread.
     pub fn playlist_change(&self, playlist: nori_core::Playlist, change: PlaylistChange) -> Result<PlaylistChanged, NetError> {
@@ -1943,8 +1977,13 @@ impl Handle {
     pub fn setting(&self, name: &str, value: &str) -> Option<SettingChange> {
         let remote = |p: &StoredPrefs| p.remote_control;
         let (before, remote_before) = (self.core.session.settings.prefs(|p| p.auto_mix), self.core.session.settings.in_effect(remote));
+        let mixes = |p: &StoredPrefs| p.keep_mixes && p.taste_model;
+        let mixes_before = self.core.session.settings.in_effect(mixes);
         let change = self.core.session.settings.edit_by_name(name, value)?;
         self.took(&change);
+        if self.core.session.settings.in_effect(mixes) != mixes_before {
+            self.sync_kept_mixes();
+        }
         if self.core.session.settings.in_effect(remote) != remote_before {
             self.follow_remote();
         }
@@ -3659,6 +3698,8 @@ mod tests {
         urls: parking_lot::Mutex<Vec<String>>,
         slow_song: Option<nori_engine::testing::Virtual>,
         metered: std::sync::atomic::AtomicBool,
+        /// Asked for random songs, it has one.
+        random_song: bool,
     }
 
     impl Asked {
@@ -3671,8 +3712,9 @@ mod tests {
     #[async_trait::async_trait]
     impl Transport for Asked {
         async fn get(&self, url: String, _: u32) -> Result<TransportResponse, TransportError> {
+            let songs = if self.random_song && url.contains("getRandomSongs") { r#","randomSongs":{"song":[{"id":"x","title":"x","isDir":false,"duration":1}]}"# } else { "" };
             self.urls.lock().push(url);
-            Ok(TransportResponse { status: 200, body: br#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#.to_vec(), headers: Vec::new() })
+            Ok(TransportResponse { status: 200, body: format!(r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1"{songs}}}}}"#).into_bytes(), headers: Vec::new() })
         }
 
         async fn send(&self, e: Exchange) -> Result<TransportResponse, TransportError> {
@@ -3940,6 +3982,37 @@ mod tests {
         assert!(d.network_back());
         d.wait();
         assert_eq!(s.core.download_failures(vec![last]), [Some(nori_core::transfers::DownloadFailure::NotFound)], "Wi-Fi reaches the server");
+        s.close();
+    }
+
+    #[test]
+    fn the_mixes_are_kept_from_the_next_wifi_until_switched_off() {
+        let dir = nori_testdir::TempDir::new("host-kept-mixes");
+        let (queue, _) = saved_group(dir.path());
+        let own = queue.settings.prefs(|p| p.servers.iter().find(|s| s.id == "nd1").cloned()).unwrap();
+        let server = Arc::new(Asked { random_song: true, ..Default::default() });
+        server.metered.store(true, Ordering::Relaxed);
+        let tasks = Arc::new(nori_tasks::Native::new("host-test").unwrap());
+        let s = Session::open(Open { http: server.clone(), tasks: tasks.clone(), ..test_open(queue, dir.path(), own, Box::new(test_card::Card::new())) }).unwrap();
+        let d = s.downloader.as_ref().unwrap();
+        let settle = || {
+            tasks.settle();
+            d.wait();
+        };
+        let stream = "http://own/rest/stream";
+        s.setting("keepMixes", "true").unwrap();
+        settle();
+        assert_eq!((s.core.download_counts().pending, server.of(stream)), (0, 0), "mobile data fetches nothing");
+        server.metered.store(false, Ordering::Relaxed);
+        s.network_back();
+        settle();
+        assert_eq!((server.of(stream), s.core.download_failed().unwrap().len()), (1, 1), "the mixes' one song is asked for once");
+        s.redraw_mix("discover".into());
+        settle();
+        assert_eq!(server.of(stream), 1, "drawn again with the same song");
+        s.setting("keepMixes", "false").unwrap();
+        settle();
+        assert_eq!((s.core.download_counts().pending, s.core.download_failed().unwrap().len()), (0, 0));
         s.close();
     }
 
