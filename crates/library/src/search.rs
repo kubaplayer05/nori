@@ -132,48 +132,112 @@ fn album_of(song: &Song) -> Option<Album> {
     })
 }
 
+/// The marks a word of a name may hold: "Don't", "P!nk", "A$AP".
+const MARKS: [char; 3] = ['\'', '!', '$'];
+
+/// `text` folded into `out`, its words apart by spaces. A mark inside a word stays: an apostrophe or `!`
+/// between letters, a `$` beside one. Any other sign parts words ("Mi-X").
+fn append_words(out: &mut String, text: &str) {
+    if !text.contains(['\'', '\u{2019}', '!', '$']) {
+        if text.is_ascii() {
+            out.extend(text.bytes().map(|b| if b.is_ascii_alphanumeric() { b.to_ascii_lowercase() as char } else { ' ' }));
+        } else {
+            out.extend(text.chars().map(|c| if c.is_alphanumeric() { fold(c) } else { ' ' }));
+        }
+        return;
+    }
+    let mut before = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let after = chars.peek().is_some_and(|c| c.is_alphabetic());
+        out.push(match c {
+            '\'' | '\u{2019}' if before && after => '\'',
+            '!' if before && after => '!',
+            '$' if before || after => '$',
+            c if c.is_alphanumeric() => fold(c),
+            _ => ' ',
+        });
+        before = c.is_alphabetic();
+    }
+}
+
+/// `word` as it is read: "dont" of "don't", "pink" of "p!nk", "asap" of "a$ap".
+fn read_as(word: &str) -> impl Iterator<Item = char> + '_ {
+    word.chars().filter(|&c| c != '\'').map(|c| match c {
+        '!' => 'i',
+        '$' => 's',
+        c => c,
+    })
+}
+
+/// Whether `word` of a name starts with the query's word `q`, as it is read or after a mark in it
+/// ("amour" in "l'amour").
+fn starts(word: &str, q: &str) -> bool {
+    word.starts_with(q) || (word.contains(MARKS) && (word.split(MARKS).any(|part| part.starts_with(q)) || q.chars().eq(read_as(word).take(q.chars().count()))))
+}
+
 /// Keep the folded query and reuse one buffer for every candidate on the page.
 struct QueryWords {
+    /// As they are read ([`read_as`]), without "and": names write "&" or a comma for it. A query of
+    /// nothing else keeps it.
     words: Vec<String>,
     text: String,
 }
 
 impl QueryWords {
     fn new(query: &str) -> Self {
-        let words = query.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(folded).collect();
-        Self { words, text: String::new() }
-    }
-
-    fn append(&mut self, text: &str) {
-        if text.is_ascii() {
-            self.text.extend(text.bytes().map(|b| if b.is_ascii_alphanumeric() { b.to_ascii_lowercase() as char } else { ' ' }));
-        } else {
-            self.text.extend(text.chars().map(|c| if c.is_alphanumeric() { fold(c) } else { ' ' }));
+        let mut text = String::new();
+        append_words(&mut text, query);
+        let mut words: Vec<String> = text.split_ascii_whitespace().map(|w| read_as(w).collect()).collect();
+        if words.iter().any(|w| w != "and") {
+            words.retain(|w| w != "and");
         }
+        text.clear();
+        Self { words, text }
     }
 
     fn prefixes(&self) -> bool {
-        self.words.iter().all(|q| self.text.split_ascii_whitespace().any(|w| w.starts_with(q.as_str())))
+        self.words.iter().all(|q| self.text.split_ascii_whitespace().any(|w| starts(w, q)))
     }
 
     fn matches(&mut self, title: &str, artist: &str) -> bool {
         self.text.clear();
-        self.append(title);
+        append_words(&mut self.text, title);
         if !artist.is_empty() {
             self.text.push(' ');
-            self.append(artist);
+            append_words(&mut self.text, artist);
         }
         self.prefixes()
+    }
+
+    /// Whether the text last matched has the query's words and no others.
+    fn whole(&self) -> bool {
+        let and = self.words.iter().any(|w| w == "and");
+        let mut names = self.text.split_ascii_whitespace().filter(|&w| and || w != "and");
+        self.words.iter().all(|q| names.next().is_some_and(|w| read_as(w).eq(q.chars()))) && names.next().is_none()
     }
 
     /// 3 for the same words, 2 for word prefixes, 0 otherwise.
     fn answering(&mut self, name: &str) -> u8 {
         if self.words.is_empty() || !self.matches(name, "") {
             0
-        } else if self.text.split_ascii_whitespace().eq(self.words.iter()) {
+        } else if self.whole() {
             3
         } else {
             2
+        }
+    }
+
+    /// [`Self::answering`] for a song. A query that takes both its title and its artist asks for this very
+    /// song: as good as the same words. One its artist alone answers is hardly about the song: 1.
+    fn song_score(&mut self, song: &Song) -> u8 {
+        let by_title = self.answering(&song.title);
+        if by_title > 0 || self.words.is_empty() || !self.matches(&song.title, &song.artist) {
+            by_title
+        } else if self.matches(&song.artist, "") {
+            1
+        } else {
+            3
         }
     }
 
@@ -596,16 +660,12 @@ pub const SHELF_MOST: usize = 10;
 
 /// The results page of `r` (ranked already, [`ranked`]) for `query`. The top result is the top song,
 /// unless an artist, album or playlist answers the query better by its name than the song does by its
-/// title (a song that answers only with its artist's name counts 1): then the first that answers best,
+/// title, or its title and artist ([`QueryWords::song_score`]): then the first that answers best,
 /// artists before albums before playlists. With nothing answering it is still the top song, or the first
 /// of the other kinds.
 pub fn search_layout(r: &SearchResult, query: &str) -> SearchLayout {
     let mut q = QueryWords::new(query);
-    let song = r.songs.first().map(|s| {
-        let by_title = q.answering(&s.title);
-        let score = if by_title > 0 { by_title } else if !q.words.is_empty() && q.matches(&s.title, &s.artist) { 1 } else { 0 };
-        (score, SearchItem { kind: SearchKind::Songs, at: 0 })
-    });
+    let song = r.songs.first().map(|s| (q.song_score(s), SearchItem { kind: SearchKind::Songs, at: 0 }));
     let mut best = |names: &mut dyn Iterator<Item = &str>| names.enumerate().map(|(i, n)| (q.answering(n), i)).max_by_key(|&(score, i)| (score, Reverse(i)));
     let others = [
         (SearchKind::Artists, best(&mut r.artists.iter().map(|a| a.name.as_str()))),
@@ -808,6 +868,33 @@ mod tests {
         let accents = ranked(answer(&[], &["Dawid Podsiadlo", "Dawid Podsiadło"], &[], &[]), q);
         assert_eq!(top(&accents, q), Some((Artists, 0)), "a letter answers as itself with or without its accent: the source's first");
         assert_eq!(accents.artists[0].name, "Dawid Podsiadlo");
+    }
+
+    /// Listeners name playlists after the songs in them, so a query for a song by its title and artist finds
+    /// a playlist named exactly so.
+    #[test]
+    fn a_song_asked_for_by_title_and_artist_leads_a_playlist_named_so() {
+        use SearchKind::*;
+        let top = |song: (&str, &str), playlist: &str, q: &str| search_layout(&ranked(answer(&[song], &[], &[], &[playlist]), q), q).top.map(|t| t.kind);
+        assert_eq!(top(("Małomiasteczkowy", "Dawid Podsiadło"), "Dawid Podsiadło Małomiasteczkowy", "dawid podsiadlo malomiasteczkowy"), Some(Songs));
+        assert_eq!(top(("Don't Stop Me Now", "Queen"), "Dont stop me now", "dont stop me now"), Some(Songs), "an apostrophe left out");
+        assert_eq!(top(("Dont Stop Me Now", "Queen"), "Don’t stop me now", "don't stop me now"), Some(Songs), "or typed");
+        assert_eq!(top(("So What", "P!NK"), "Pink so what", "pink so what"), Some(Songs), "a letter written as a sign");
+        assert_eq!(top(("Praise the Lord", "A$AP Rocky"), "asap rocky praise the lord", "asap rocky praise the lord"), Some(Songs));
+        assert_eq!(top(("Mrs. Robinson", "Simon & Garfunkel"), "Simon and Garfunkel Mrs Robinson", "simon and garfunkel mrs robinson"), Some(Songs), "and for &");
+        // What the song does not answer stays the playlist's.
+        assert_eq!(top(("Scoff", "Nirvana"), "Nirvana - MTV Unplugged (Full Album)", "nirvana mtv unplugged full"), Some(Playlists));
+        assert_eq!(top(("Get Lucky", "Daft Punk"), "Daft Punk", "daft punk"), Some(Playlists), "the song answers by its artist alone");
+    }
+
+    #[test]
+    fn words_are_found_with_and_without_their_marks() {
+        let found = |name: &str, q: &str| QueryWords::new(q).answering(name);
+        assert_eq!([found("L’amour", "amour"), found("L’amour", "lamour"), found("L’amour", "l'am")], [2, 3, 2], "either side of an apostrophe, or the whole");
+        assert_eq!([found("O'Connor", "connor"), found("P!nk", "p!nk"), found("Pink", "p!nk"), found("$uicideboy$", "suicideboys")], [2, 3, 3, 3]);
+        assert_eq!([found("Top 20", "$20"), found("Mix!", "mix"), found("Mi-X", "mix"), found("Help! Now", "help now")], [2, 3, 0, 3], "a sign that is no letter parts words");
+        assert_eq!([found("Drake, Future", "drake & future"), found("Drake & Future", "drake and future"), found("And", "and"), found("Andy", "and")], [3, 3, 3, 2]);
+        assert_eq!([found("Rock and Roll", "rock and roll"), found("Rock Ballads", "rock and roll")], [3, 0]);
     }
 
     #[test]
