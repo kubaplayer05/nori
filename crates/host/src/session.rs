@@ -2378,6 +2378,7 @@ impl Handle {
         self.run(async move {
             if me.client.rules_settled().await && !downloads {
                 me.resume_downloads();
+                me.sync_kept_mixes();
             }
         });
     }
