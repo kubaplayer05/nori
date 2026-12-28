@@ -692,6 +692,7 @@
     </plurals>
     <string name="download_position">%1$d/%2$d</string>
     <string name="downloads_to_go">還剩 %1$d 首</string>
+    <string name="downloads_wait_wifi">正在等待 Wi-Fi</string>
     <plurals name="downloads_more">
         <item quantity="other">還有 %d 首</item>
     </plurals>

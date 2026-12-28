@@ -1256,6 +1256,7 @@ private fun Downloads(actions: ActionsViewModel) {
     val done by actions.downloadedLibrary.collectAsStateWithLifecycle()
     val list = rememberSongListState(actions)
     val counts by actions.downloadQueueCounts.collectAsStateWithLifecycle()
+    val held by actions.heldForWifi.collectAsStateWithLifecycle()
     val marks = LocalDownloadMarks.current?.marks?.value
     val activeWork = remember(marks) { marks?.values?.any { it.phase == DownloadPhase.DOWNLOADING || it.phase.processing } == true }
     val waiting = counts?.waiting?.toInt() ?: 0
@@ -1286,7 +1287,7 @@ private fun Downloads(actions: ActionsViewModel) {
             }) else null,
         )
         AnimatedVisibility(hasActivity, enter = AppMotion.appear(), exit = AppMotion.vanish()) {
-            DownloadsStatusCard(waiting, failed, activeWork, nav::downloads)
+            DownloadsStatusCard(waiting, failed, activeWork, held, nav::downloads)
         }
         if (kinds.isNotEmpty()) {
             SectionStrip(

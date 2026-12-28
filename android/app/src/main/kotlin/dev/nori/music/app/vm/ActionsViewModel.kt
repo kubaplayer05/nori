@@ -133,6 +133,10 @@ class ActionsViewModel(app: Application) : NoriViewModel(app) {
     fun sealed(kind: StarKind, key: ItemKey, record: Boolean): Flow<Boolean> =
         nori.library.starsVersion.mapLatest { nori.library.seals(kind, listOf(dev.nori.music.ffi.library.SealAsk(key, record))).first() }.flowOn(Dispatchers.IO)
     val downloads: StateFlow<DownloadState> = nori.downloads.state
+    /** Whether the kept mixes' downloads wait for Wi-Fi, with none of another kind running. */
+    val heldForWifi: StateFlow<Boolean> = combine(nori.downloads.heldForWifi, nori.downloads.marks) { held, marks ->
+        held && marks.values.none { it.phase == dev.nori.music.downloads.DownloadPhase.DOWNLOADING }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     // A process started in the background could not restart the download service; with a screen up it can.
     init { nori.downloads.resume() }

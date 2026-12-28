@@ -220,6 +220,10 @@ class Downloads(
      */
     @Volatile private var mixes: Set<String> = emptySet()
 
+    private val _heldForWifi = MutableStateFlow(false)
+    /** Whether kept mixes' downloads wait for Wi-Fi now, for the screens to say so. */
+    val heldForWifi: StateFlow<Boolean> = _heldForWifi
+
     /** Reads [mixes] again; nothing is read while the mixes are not kept. Off the main thread. */
     private fun readMixes() {
         val before = mixes
@@ -330,7 +334,9 @@ class Downloads(
         needs.added(request.id)
         try {
             followWhileBusy(manager)
-            manager.addDownload(request, if (request.id in mixes && onMobileData()) STOP_MOBILE_DATA else Download.STOP_REASON_NONE)
+            val held = request.id in mixes && onMobileData()
+            if (held) _heldForWifi.value = true
+            manager.addDownload(request, if (held) STOP_MOBILE_DATA else Download.STOP_REASON_NONE)
         } catch (e: Exception) {
             needs.said(request.id)
             throw e
@@ -418,13 +424,16 @@ class Downloads(
 
     /**
      * The downloads the profile open holds run, and any other profile's wait for it, as all do while none is
-     * open ([stopReasons]); the kept mixes' wait for Wi-Fi while on mobile data. Main thread, where media3 reports; media3 applies them after a stop sent before.
+     * open ([stopReasons]); the kept mixes' wait for Wi-Fi while on mobile data. Main thread, where media3
+     * reports; media3 applies them after a stop sent before.
      */
     private fun claim(m: DownloadManager) {
         val h = DownloadsJni.h
         val holds = if (h == 0L) null else { name: String -> DownloadsJni.named(h, name) != null }
         val waits = mixes.takeIf { it.isNotEmpty() && onMobileData() }.orEmpty()
-        for ((name, reason) in stopReasons(m.currentDownloads.map { it.request.id }, holds, waits)) m.setStopReason(name, reason)
+        val names = m.currentDownloads.map { it.request.id }
+        _heldForWifi.value = names.any { it in waits }
+        for ((name, reason) in stopReasons(names, holds, waits)) m.setStopReason(name, reason)
     }
 
     /** How many songs download at once (the core's `transfers::DOWNLOADS_AT_ONCE`). */
